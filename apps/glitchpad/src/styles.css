@@ -797,6 +797,7 @@ button:focus-visible,
 }
 
 .document-recovery-actions button {
+  padding-block: 8px;
   cursor: pointer;
 }
 

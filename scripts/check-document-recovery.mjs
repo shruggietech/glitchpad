@@ -127,6 +127,8 @@ export async function checkDocumentRecovery(browser, origin, axePath, output) {
           return {
             label: el.textContent,
             visible:
+              rect.height >= 44 &&
+              rect.height <= 44 * (parseFloat(getComputedStyle(document.documentElement).fontSize) / 16) + 1 &&
               style.outlineStyle !== 'none' &&
               parseFloat(style.outlineWidth) >= 2 &&
               el.contains(

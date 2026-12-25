@@ -65,6 +65,7 @@ $associationBefore = Get-AssociationSnapshot
 $install = Start-Process -FilePath $installerPath -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
 if ($install.ExitCode -ne 0) { throw 'Silent current-user installation returned a failure.' }
 if (-not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'The installed application binary is missing.' }
+& "$PSScriptRoot/test-markdown-picker.ps1" -Application $application -Installer $installerPath -SourceCommit (Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json).source_commit -Receipt "$Receipt.picker.json"
 $repair = Start-Process -FilePath $installerPath -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
 if ($repair.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'Silent repair installation failed.' }
 $associationInstalled = Get-AssociationSnapshot

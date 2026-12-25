@@ -433,6 +433,9 @@ function SafeTree({
       />
     );
   }
+  // React rejects even an empty children array on HTML void elements.
+  if (node.tag_name === 'hr' || node.tag_name === 'br')
+    return createElement(node.tag_name, properties);
   return createElement(node.tag_name, properties, children);
 }
 

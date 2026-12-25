@@ -1,3 +1,4 @@
+import { Button } from '../../../../brand/web/react/server';
 import { forwardRef, lazy, Suspense, useEffect, useState } from 'react';
 import {
   reportRecoveryFailure,
@@ -277,6 +278,11 @@ export const DocumentSurface = forwardRef<
   ) : (
     <pre className="document-content">{session.content}</pre>
   );
+  const markdown = session.renderer.id === 'markdown';
+  const canRecover =
+    markdown &&
+    session.text_document?.mode === 'editable' &&
+    (session.markdown_document?.eligibility ?? 'full') === 'full';
   const resetKey = `${session.id}:${session.revision}:${session.renderer.id}:${session.markdown_document?.mode ?? ''}:${recoveryAttempt}`;
 
   return (
@@ -295,31 +301,37 @@ export const DocumentSurface = forwardRef<
         onError={() =>
           reportRecoveryFailure(
             onFailure,
-            'document',
+            markdown ? 'markdown' : 'document',
             'render',
             'document_render_failed',
           )
         }
         fallback={({ reset }) => (
           <div className="document-render-failure">
-            <p role="alert">
-              This document could not be displayed. The application remains
-              available.
-            </p>
-            {session.renderer.id === 'markdown' && session.text_document && (
-              <button
-                type="button"
-                onClick={() => {
-                  enterRecoverySource(reset);
-                }}
-              >
-                View source
-              </button>
-            )}
-            {session.renderer.id === 'markdown' && session.text_document && (
-              <button type="button" onClick={() => retryMarkdownPreview(reset)}>
-                Retry preview
-              </button>
+            <div role="alert">
+              <h2>
+                <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v6m0 4h.01" />
+                </svg>
+                {canRecover ? 'Markdown preview failed' : 'Document display failed'}
+              </h2>
+              <p>
+                {canRecover
+                  ? 'View the source to read the file, or try the preview again.'
+                  : 'Try reopening the file or open another document.'}
+              </p>
+            </div>
+            {canRecover && (
+              <div className="document-recovery-actions">
+                <Button onClick={() => enterRecoverySource(reset)}>
+                  View source
+                </Button>
+                <Button variant="secondary" onClick={() => retryMarkdownPreview(reset)}>
+                  Retry preview
+                </Button>
+              </div>
             )}
           </div>
         )}

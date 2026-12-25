@@ -40,7 +40,41 @@ vi.mock('./MarkdownSurface', () => ({
   }),
 }));
 
+vi.mock('./TextEditorSurface', () => ({
+  TextEditorSurface: () => {
+    throw new Error('private source');
+  },
+}));
+
 describe('Document surface recovery', () => {
+  it('offers no Markdown controls for a failed text editor', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onFailure = vi.fn();
+    try {
+      render(
+        <DocumentSurface
+          session={{ ...initialSessions[2], lifecycle: 'active' }}
+          onFailure={onFailure}
+          onDocumentChange={vi.fn()}
+          onLanguageChange={vi.fn()}
+          onMarkdownChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Document display failed',
+      );
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(onFailure).toHaveBeenCalledWith(
+        'document',
+        'render',
+        'document_render_failed',
+      );
+      expect(JSON.stringify(onFailure.mock.calls)).not.toContain('private');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('reports only a bounded document failure and keeps source recovery reachable', () => {
     const onFailure = vi.fn();
     const consoleError = vi
@@ -57,7 +91,7 @@ describe('Document surface recovery', () => {
         />,
       );
       expect(onFailure).toHaveBeenCalledWith(
-        'document',
+        'markdown',
         'render',
         'document_render_failed',
       );
@@ -90,7 +124,7 @@ describe('Document surface recovery', () => {
       );
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'This document could not be displayed',
+        'Markdown preview failed',
       );
       fireEvent.click(screen.getByRole('button', { name: 'View source' }));
       expect(
@@ -119,7 +153,7 @@ describe('Document surface recovery', () => {
       );
 
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'This document could not be displayed',
+        'Markdown preview failed',
       );
       fireEvent.click(screen.getByRole('button', { name: 'View source' }));
 
@@ -226,7 +260,7 @@ describe('Document surface recovery', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
 
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'This document could not be displayed',
+        'Markdown preview failed',
       );
       expect(screen.getByRole('button', { name: 'View source' })).toBeEnabled();
       expect(

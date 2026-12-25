@@ -266,6 +266,10 @@ test('Windows lifecycle policy rejects removal of content-first release assertio
       ),
     /Windows Markdown lifecycle omits/u,
   );
+  const picker = installerLifecycle.indexOf('test-markdown-picker.ps1');
+  assert.ok(picker > installerLifecycle.indexOf('$install = Start-Process'));
+  assert.ok(picker < installerLifecycle.indexOf('$repair = Start-Process'));
+  assert.match(lifecycle, /Assert-RecoveryLayout \$Process/u);
   assert.match(
     installerLifecycle,
     /Wait-RenderedMarkdownHeading \$associationProcess 'S035 Minimal Markdown 5E8A'/u,

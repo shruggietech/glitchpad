@@ -762,7 +762,50 @@ button:focus-visible,
 }
 
 .document-render-failure {
-  padding: 0.75rem;
+  align-self: start;
+  min-width: 0;
+  max-width: var(--bb-layout-narrow-max);
+  margin: var(--bb-spacing-control-inline);
+  padding: var(--bb-spacing-control-inline);
+  border-inline-start: 4px solid var(--gl-danger);
+  border-radius: 8px;
+  color: var(--gl-fg);
+  background: var(--gl-panel);
+  overflow-wrap: anywhere;
+  --bb-focus-ring: var(--gl-focus);
+  --bb-surface-card: var(--gl-bg);
+  --bb-text-primary: var(--gl-fg);
+}
+
+.document-render-failure h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.document-render-failure svg {
+  flex: none;
+  color: var(--gl-danger);
+}
+
+.document-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bb-spacing-control-block);
+}
+
+.document-recovery-actions button {
+  cursor: pointer;
+}
+
+.app-shell .shell-chrome .application-menu-glyph {
+  color: var(--gl-focus);
+}
+
+.app-shell .shell-chrome .active-document-identity {
+  box-shadow: inset 0 -2px var(--gl-focus);
 }
 
 .document-render-failure p,
@@ -770,7 +813,6 @@ button:focus-visible,
   margin: 0;
 }
 
-.document-render-failure button,
 .markdown-recovery-banner button {
   min-height: 32px;
   padding: 0.35rem 0.65rem;

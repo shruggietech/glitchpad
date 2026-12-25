@@ -244,9 +244,10 @@ function Wait-SafeMarkdownOutcome([Diagnostics.Process] $Process, [string] $Expe
         if ($window) {
             if (Test-WindowContainsText $window $RawSentinel) { throw "Rendered-mode delivery exposed raw sentinel '$RawSentinel'." }
             if (Find-NamedElement $window 'Markdown source while preview renders') { throw 'Rendered-mode delivery exposed the legacy raw-source pending surface.' }
-            if (Find-NamedElement $window $ExpectedHeading) { return }
             if (Find-NamedElement $window 'Markdown preview failed safely. Source remains available.') { throw "Markdown rendering failed before '$ExpectedHeading' became usable." }
-            if (Find-NamedElement $window 'This document could not be displayed. The application remains available.') { throw "Document containment activated before '$ExpectedHeading' became usable." }
+            if (Find-NamedElement $window 'Document display failed') { throw 'Document display failure during Markdown delivery.' }
+            if (Find-NamedElement $window 'Markdown preview failed') { throw "Document containment activated before '$ExpectedHeading' became usable." }
+            if (Find-NamedElement $window $ExpectedHeading) { return }
         }
         Start-Sleep -Milliseconds 50
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
@@ -535,12 +536,38 @@ function Exercise-MarkdownEditSavePreview([Diagnostics.Process] $Process, [strin
     }
 }
 
+function Assert-RecoveryLayout([Diagnostics.Process] $Process) {
+    $window = Get-WindowRoot $Process
+    $ordinary = $window.Current.BoundingRectangle
+    foreach ($size in @('ordinary', 'constrained')) {
+        if ($size -eq 'constrained') {
+            $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize(560, 420)
+        }
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds(10)
+        do {
+            Start-Sleep -Milliseconds 150
+            $bounds = $window.Current.BoundingRectangle
+            $visible = $size -eq 'ordinary' -or ($bounds.Width -lt $ordinary.Width -and $bounds.Height -lt $ordinary.Height)
+            foreach ($label in @('Markdown preview failed', 'View source', 'Retry preview', 'Menu')) {
+                $item = Find-LargestNamedElement $window $label
+                if (!$item -or $item.Current.IsOffscreen -or !$item.Current.IsEnabled -or !$bounds.Contains($item.Current.BoundingRectangle)) {
+                    $visible = $false
+                    break
+                }
+            }
+        } until ($visible -or [DateTimeOffset]::UtcNow -gt $deadline)
+        if (!$visible) { throw "Recovery layout failed at $size size near $label." }
+        Write-Host "Recovery $size $($bounds.Width)x$($bounds.Height) visible on $manifestSourceCommit"
+    }
+}
+
 function Exercise-MarkdownRecovery([Diagnostics.Process] $Process, [string] $Path, [string] $ProbeDirectory) {
     $name = [IO.Path]::GetFileName($Path)
     $pausedText = 'Rendered preview is paused after a contained failure. Source remains available.'
     $script:recoveryObservation = @{ phase = 'view_source'; view_source_invoked = $false; capture_available = $false }
     try {
         Wait-NamedButton $Process 'View source' | Out-Null
+        Assert-RecoveryLayout $Process
         Invoke-NamedButton $Process 'View source'
         $script:recoveryObservation['view_source_invoked'] = $true
         $script:recoveryObservation['phase'] = 'paused_content'
@@ -567,7 +594,7 @@ function Exercise-MarkdownRecovery([Diagnostics.Process] $Process, [string] $Pat
                 $script:recoveryObservation['source_marker_present'] = Test-WindowContainsText $window 'S038 Recovery Markdown 6D2E'
                 $script:recoveryObservation['retry_present'] = $null -ne (Find-NamedElement $window 'Retry preview')
                 $script:recoveryObservation['view_source_present'] = $null -ne (Find-NamedElement $window 'View source')
-                $script:recoveryObservation['contained_failure_present'] = (Test-WindowContainsText $window 'This document could not be displayed. The application remains available.') -or (Test-WindowContainsText $window 'Markdown preview failed safely. Source remains available.')
+                $script:recoveryObservation['contained_failure_present'] = (Test-WindowContainsText $window 'Markdown preview failed') -or (Test-WindowContainsText $window 'Markdown preview failed safely. Source remains available.')
                 $script:recoveryObservation['probe_consumed'] = Test-Path -LiteralPath (Join-Path $ProbeDirectory 'markdown-failure-consumed.marker') -PathType Leaf
                 $script:recoveryObservation['capture_available'] = $true
             }

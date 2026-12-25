@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkDocumentRecovery } from './check-document-recovery.mjs';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -624,6 +625,15 @@ export async function checkAppLayout({
     'recovery',
   ];
   try {
+    const recovery =
+      !legacy && !onlyProfile && !onlyGroup
+        ? await checkDocumentRecovery(
+            browser,
+            origin,
+            require.resolve('axe-core/axe.min.js'),
+            receiptPath ? join(dirname(receiptPath), 'document-recovery') : '',
+          )
+        : [];
     for (const profile of profiles) {
       if (onlyProfile && profile.name !== onlyProfile) continue;
       for (const scale of [1, 2])
@@ -2747,6 +2757,7 @@ export async function checkAppLayout({
       cases,
       failures,
       contrast: audited,
+      document_recovery: recovery,
       limits: [
         'Native/clipboard/storage sources are synthetic boundaries; no APK, AndroidIME, predictiveBack, screenreader or installed-package proof.',
         'Font/root and contracted viewport profiles model text/inset obstruction; actual native qualification remains independent.',

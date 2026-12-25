@@ -33,7 +33,8 @@
       "es-toolkit@>=1.26.0 <1.53.1": "1.53.1"
     },
     "patchedDependencies": {
-      "mermaid@12.0.0": "patches/mermaid@12.0.0.patch"
+      "mermaid@12.0.0": "patches/mermaid@12.0.0.patch",
+      "domutils@4.1.0": "patches/domutils@4.1.0.patch"
     }
   },
   "scripts": {

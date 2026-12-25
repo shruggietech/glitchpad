@@ -27,6 +27,9 @@ overrides:
   es-toolkit@>=1.26.0 <1.53.1: 1.53.1
 
 patchedDependencies:
+  domutils@4.1.0:
+    hash: 6f1c4b68f2f2f988fd17c3ccb67ccf5b332504c18768d366930c73ec97df661a
+    path: patches/domutils@4.1.0.patch
   mermaid@12.0.0:
     hash: d1a3f126a9aa1fae2924142aaea71323c88ccb445960d16ed8a9a4a5f0446e6a
     path: patches/mermaid@12.0.0.patch
@@ -7651,14 +7654,14 @@ snapshots:
       css-what: 8.1.0
       domelementtype: 2.3.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=6f1c4b68f2f2f988fd17c3ccb67ccf5b332504c18768d366930c73ec97df661a)
 
   cheerio@1.2.0:
     dependencies:
       cheerio-select: 2.1.0
       dom-serializer: 2.0.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=6f1c4b68f2f2f988fd17c3ccb67ccf5b332504c18768d366930c73ec97df661a)
       encoding-sniffer: 0.2.1
       htmlparser2: 10.1.0
       parse5: 8.1.1
@@ -7761,7 +7764,7 @@ snapshots:
       boolbase: 1.0.0
       css-what: 8.1.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=6f1c4b68f2f2f988fd17c3ccb67ccf5b332504c18768d366930c73ec97df661a)
       nth-check: 2.1.1
 
   css-tree@3.2.1:
@@ -8037,7 +8040,7 @@ snapshots:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
-  domutils@4.1.0:
+  domutils@4.1.0(patch_hash=6f1c4b68f2f2f988fd17c3ccb67ccf5b332504c18768d366930c73ec97df661a):
     dependencies:
       dom-serializer: 3.2.0
       domelementtype: 3.0.0
@@ -8546,7 +8549,7 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
       domhandler: 5.0.3
-      domutils: 4.1.0
+      domutils: 4.1.0(patch_hash=6f1c4b68f2f2f988fd17c3ccb67ccf5b332504c18768d366930c73ec97df661a)
       entities: 7.0.1
 
   http-proxy-agent@9.1.0:

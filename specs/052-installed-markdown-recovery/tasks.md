@@ -10,13 +10,13 @@
 - [x] T003 [US1] Add red tests for thematic breaks and hard breaks in `apps/glitchpad/src/components/MarkdownSurface.test.tsx` and the Windows picker control.
 - [x] T004 [US1] Trace and repair confirmed projection failures in `apps/glitchpad/src/components/MarkdownSurface.tsx`. Keep redacted stage information in `DocumentSurface.tsx`.
 - [x] T005 [US1] Add pre-repair native picker and populated comparisons in `scripts/windows/test-installer-lifecycle.ps1` and its helper. Bind evidence to the actual installer.
-- [ ] T006 [US1] Prove installed retest and separate association delivery in `.github/workflows/windows-package.yml`.
+- [x] T006 [US1] Prove installed retest and separate association delivery in `.github/workflows/windows-package.yml`.
 
 ## US2 Recovery
 
 - [x] T007 [US2] Cover alert semantics, repeated errors and other formats in `apps/glitchpad/src/components/DocumentSurface.test.tsx`.
 - [x] T008 [US2] Compose governed controls and accessible messaging in `DocumentSurface.tsx` and `styles.css`. Preserve recovery and update literal failure detection in `scripts/windows/test-portable-lifecycle.ps1`.
-- [ ] T009 [US2] Exercise the actual shell in browser and packaged tests, including keyboard, sizes, theme, contrast and forced colors in `scripts/`.
+- [x] T009 [US2] Exercise the actual shell in browser and packaged tests, including keyboard, sizes, theme, contrast and forced colors in `scripts/`.
 
 ## Qualification
 

@@ -291,6 +291,21 @@ test('Documentation discovery excludes private session inputs while rejecting br
   );
 });
 
+test('The installed link checker discovers working and broken local links', async (t) => {
+  const root = await temporaryRepository(t);
+  await writeFixture(root, 'docs/start.md', '[Read](./target.md)\n');
+  await writeFixture(root, 'docs/target.md', '# Target\n');
+
+  const options = { repositoryRoot: root, configuration: {} };
+  assert.deepEqual(await validateLinks(options), { fileCount: 2, linkCount: 1 });
+
+  await writeFixture(root, 'docs/start.md', '[Read](./missing.md)\n');
+  await assert.rejects(
+    validateLinks(options),
+    /docs\/start\.md: dead link .*missing\.md/,
+  );
+});
+
 test('Link validation accepts alive results and preserves path context', async (t) => {
   const root = await temporaryRepository(t);
   await writeFixture(

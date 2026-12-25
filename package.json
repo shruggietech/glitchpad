@@ -22,10 +22,19 @@
       "zod@>=4.0.0 <4.6.6": "4.6.7",
       "basic-ftp@5.3.1": "6.2.4",
       "re2js@>=2.0.0 <2.8.7": "2.8.7",
-      "minimatch@10.2.6": "11.0.1"
+      "minimatch@>=10.2.6 <11.0.8": "11.0.8",
+      "cross-spawn@>=7 <7.1.1": "7.1.1",
+      "ws@>=8 <8.23.0": "8.23.0",
+      "dompurify@<3.5.0": "3.5.0",
+      "parse5@>=7 <8.1.1": "8.1.1",
+      "domutils@>=3 <4.1.0": "4.1.0",
+      "css-what@>=6 <8.1.0": "8.1.0",
+      "semver@>=7 <7.8.6": "7.8.6",
+      "es-toolkit@>=1.26.0 <1.53.1": "1.53.1"
     },
     "patchedDependencies": {
-      "mermaid@12.0.0": "patches/mermaid@12.0.0.patch"
+      "mermaid@12.0.0": "patches/mermaid@12.0.0.patch",
+      "domutils@4.1.0": "patches/domutils@4.1.0.patch"
     }
   },
   "scripts": {

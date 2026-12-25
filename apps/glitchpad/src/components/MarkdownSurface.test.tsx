@@ -105,6 +105,19 @@ const renderDirectSurface = (
   );
 
 describe('Markdown surface', () => {
+  it.each([
+    ['hr', 'Before\n\n---\n\nAfter'],
+    ['br', 'Before  \nAfter'],
+  ])('renders %s without losing adjacent content', async (tag, source) => {
+    const { container } = render(<App sessions={[markdownSession(source)]} />);
+    await waitFor(() => {
+      const article = container.querySelector('.markdown-document');
+      expect(article?.querySelector(tag)).toBeInTheDocument();
+      expect(article).toHaveTextContent(/Before\s*After/u);
+    });
+    expect(container.querySelector('.document-render-failure')).toBeNull();
+  });
+
   it.each(['Control', 'Meta'])(
     'copies only a rendered range through %s+C',
     async (modifier) => {

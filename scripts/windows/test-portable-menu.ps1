@@ -248,6 +248,11 @@ foreach ($name in @('Test-WindowContainsText', 'Wait-WindowText', 'Exercise-Mark
 $script:pausedText='Rendered preview is paused after a contained failure. Source remains available.'
 $script:recoverySourceOpened=$false
 $script:recoveryRetried=$false
+$script:layoutRequested=$false
+function Assert-RecoveryLayout($Process) {
+    if ($script:recoverySourceOpened) { throw 'Failure layout must be checked before source recovery.' }
+    $script:layoutRequested=$true
+}
 $script:recoveryParagraph=Element '' (Rect 0 48 800 48)
 $script:recoveryText=[PortableMenuTest.TextPattern]::new()
 $script:recoveryText.DocumentRange.Text=$script:pausedText + [Environment]::NewLine + 'S038 Recovery Markdown 6D2E'
@@ -285,7 +290,7 @@ try {
     if (Find-NamedElement $script:recoveryWindow $script:pausedText) { throw 'Fixture unexpectedly exposes a whole paragraph Name.' }
     if (-not (Test-WindowContainsText $script:recoveryWindow $script:pausedText)) { throw 'Actual TextPattern reader did not expose the exact paragraph content.' }
     Exercise-MarkdownRecovery $script:testProcess 'fixture.md' $probeDirectory
-    if (-not $script:recoverySourceOpened -or -not $script:recoveryRetried) { throw 'Recovery transition or Retry was skipped.' }
+    if (-not $script:layoutRequested -or -not $script:recoverySourceOpened -or -not $script:recoveryRetried) { throw 'Recovery transition or Retry was skipped.' }
     $script:recoveryText.DocumentRange.Text='Different prose'
     if (Test-WindowContainsText $script:recoveryWindow $script:pausedText) { throw 'Incorrect recovery prose was accepted.' }
 } finally {

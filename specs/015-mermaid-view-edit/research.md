@@ -10,7 +10,7 @@
 
 **Alternatives considered**: Markdown-only support forces standalone diagrams into wrappers and prevents first-class associations. Treating Mermaid as Markdown would misclassify source and create incorrect rendering and save semantics. Separate renderer implementations would duplicate security and drift behavior.
 
-**Primary evidence**: [Mermaid project introduction](https://github.com/mermaid-js/mermaid), [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli), [Mermaid getting started](https://github.com/mermaid-js/mermaid/blob/develop/docs/intro/getting-started.md)
+**Primary evidence**: [Mermaid project introduction](https://github.com/mermaid-js/mermaid), [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli), [Mermaid getting started](https://github.com/mermaid-js/mermaid/blob/98a0945418c76238f15df2afaddbba4272656c3b/docs/intro/getting-started.md)
 
 ## R2. Use the bundled Mermaid API directly
 
@@ -30,7 +30,7 @@
 
 **Alternatives considered**: Loose and antiscript modes permit active labels or clicks and are prohibited. Mermaid's beta sandbox mode still executes library code in the caller and does not provide a cross-platform preemptible worker. Raw SVG injection, including the website's existing `dangerouslySetInnerHTML` integration, is prohibited. Trusting only built-in sanitization gives the application no stable allowlist contract.
 
-**Primary evidence**: [Mermaid security levels](https://mermaid.js.org/config/schema-docs/config-properties-securitylevel.html), [Mermaid secure configuration](https://mermaid.js.org/config/schema-docs/config-properties-secure.html), [Mermaid security advisory GHSA-6x64-9x62-f2gx](https://github.com/mermaid-js/mermaid/security/advisories/GHSA-6x64-9x62-f2gx), [DOMPurify allowlist guidance](https://github.com/cure53/DOMPurify#control-our-allow-lists-and-block-lists)
+**Primary evidence**: [Mermaid security levels](https://github.com/mermaid-js/mermaid/blob/98a0945418c76238f15df2afaddbba4272656c3b/packages/mermaid/src/schemas/config.schema.yaml#L306-L320), [Mermaid secure configuration](https://github.com/mermaid-js/mermaid/blob/98a0945418c76238f15df2afaddbba4272656c3b/packages/mermaid/src/schemas/config.schema.yaml#L334-L352), [Mermaid security advisory GHSA-6x64-9x62-f2gx](https://github.com/mermaid-js/mermaid/security/advisories/GHSA-6x64-9x62-f2gx), [DOMPurify allowlist guidance](https://github.com/cure53/DOMPurify#control-our-allow-lists-and-block-lists)
 
 ## R4. Preserve user directives without allowing security overrides
 
@@ -40,7 +40,7 @@
 
 **Alternatives considered**: Stripping every directive would alter legitimate diagrams. Allowing every directive would permit hostile configuration. Rewriting horizontal diagrams to top-to-bottom would corrupt user intent and violate exact source preservation.
 
-**Primary evidence**: [Mermaid directives](https://mermaid.js.org/config/directives), [Mermaid secure configuration](https://mermaid.js.org/config/schema-docs/config-properties-secure.html)
+**Primary evidence**: [Mermaid directives](https://github.com/mermaid-js/mermaid/blob/98a0945418c76238f15df2afaddbba4272656c3b/docs/config/directives.md), [Mermaid secure configuration](https://github.com/mermaid-js/mermaid/blob/98a0945418c76238f15df2afaddbba4272656c3b/packages/mermaid/src/schemas/config.schema.yaml#L334-L352)
 
 ## R5. Compose the existing text lifecycle
 
@@ -74,7 +74,7 @@
 
 **Alternatives considered**: Requiring annotations before render would reject useful diagrams. Generating a prose summary of arbitrary graphs is unreliable. Exposing raw SVG structure alone gives inconsistent screen-reader output.
 
-**Primary evidence**: [Mermaid accessibility options](https://mermaid.js.org/config/accessibility)
+**Primary evidence**: [Mermaid accessibility options](https://github.com/mermaid-js/mermaid/blob/98a0945418c76238f15df2afaddbba4272656c3b/docs/config/accessibility.md)
 
 ## R9. Defer export and online rendering
 

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import DocxWorker from './docx-worker.ts?worker';
 import {
   externalRevisionMatches,
   noRendererCapabilities,
@@ -78,9 +79,8 @@ export async function convertInWorker(
   signal: AbortSignal,
 ): Promise<OfficeDocument> {
   requireOffice(!signal.aborted, 'unavailable');
-  const worker = new Worker(new URL('./docx-worker.ts', import.meta.url), {
-    name: 'glitchpad-docx',
-  });
+  // Vite serves native modules in development and emits a classic IIFE for Chromium 69.
+  const worker = new DocxWorker({ name: 'glitchpad-docx' });
   let timer: number | undefined;
   let cancel: () => void = () => {};
   try {

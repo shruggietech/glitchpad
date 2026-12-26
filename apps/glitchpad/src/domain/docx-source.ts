@@ -15,11 +15,23 @@ import {
   omit,
   type OfficeFailure,
 } from './docx-contract';
+import { PdfFailure } from './pdf-contract';
 import { createDocumentSourceLease } from './pdf-source-gateway';
 import { createRequestId } from './request-id';
 import type { OfficeDocument } from './docx-conversion';
 
 import { MAX_IMAGE_PNG_BYTES } from './image-contract';
+
+// Preserve the shared range transport's failure classes at the reader boundary.
+export function officeFailureReason(error: unknown): OfficeFailure {
+  if (error instanceof OfficeError) return error.reason;
+  if (error instanceof PdfFailure) {
+    if (error.code === 'source_changed') return 'changed';
+    if (error.code === 'source_limit') return 'limit';
+    if (error.code !== 'malformed') return 'unavailable';
+  }
+  return 'invalid';
+}
 
 export const isWordSource = (source: SourceDescriptor) =>
   /\.docx$/iu.test(source.display_name) ||

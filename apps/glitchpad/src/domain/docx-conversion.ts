@@ -135,8 +135,16 @@ export async function convertDocx(
           omit(report, 'Image count or byte limit');
           return { src: 'omitted' };
         }
-        // The browser bundle can return a Buffer view despite the declared return type.
-        const data = new Uint8Array(await image.readAsArrayBuffer()).buffer;
+        let data: ArrayBuffer;
+        try {
+          // The browser bundle can return a Buffer view despite the declared return type.
+          data = new Uint8Array(await image.readAsArrayBuffer()).buffer;
+        } catch {
+          // The package gate may omit a part while retaining its drawing.
+          // Let imgElement emit the original alternative text on a placeholder.
+          omit(report, 'Image data unavailable');
+          return { src: 'omitted' };
+        }
         if (
           data.byteLength > limits.image ||
           data.byteLength + total > limits.media

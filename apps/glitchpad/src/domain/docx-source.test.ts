@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDesktopDeliveryGateway } from './desktop-delivery-gateway';
 import { materializeAndroidSource } from './android-restoration-gateway';
 import { noSourceCapabilities, type SourceDescriptor } from './contracts';
-import { convertInWorker, createDocxSession, openDocx } from './docx-source';
+import {
+  convertInWorker,
+  createDocxSession,
+  officeFailureReason,
+  openDocx,
+} from './docx-source';
+import { PdfFailure } from './pdf-contract';
 import { createDocumentSourceLease } from './pdf-source-gateway';
 import {
   bulkCopyText,
@@ -118,6 +124,13 @@ describe('Word document delivery and resource ownership', () => {
       convertInWorker(new Uint8Array(4), 'desktop', owner.signal),
     ).rejects.toThrow('unavailable');
     expect(sent).toHaveBeenCalledOnce();
+  });
+  it('distinguishes revoked or changed sources from malformed packages', () => {
+    expect(officeFailureReason(new PdfFailure('permission_revoked'))).toBe(
+      'unavailable',
+    );
+    expect(officeFailureReason(new PdfFailure('source_changed'))).toBe('changed');
+    expect(officeFailureReason(new PdfFailure('malformed'))).toBe('invalid');
   });
   it('does not read stale or cancelled bytes', async () => {
     const read = vi.fn();

@@ -111,7 +111,7 @@ export function officeParts(
       '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property name="Owner"><vt:lpwstr>&lt;b&gt;Local&lt;/b&gt;</vt:lpwstr></property></Properties>',
   };
 }
-export function pack(parts = officeParts()) {
+export function pack(parts = officeParts(), level: 0 | 6 = 6) {
   return zipSync(
     Object.fromEntries(
       Object.entries(parts).map(([name, body]) => [
@@ -119,5 +119,6 @@ export function pack(parts = officeParts()) {
         typeof body === 'string' ? strToU8(body) : body,
       ]),
     ),
+    { level },
   );
 }

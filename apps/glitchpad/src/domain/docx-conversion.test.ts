@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { DocxArticle } from '../components/DocxArticle';
 import { describe, expect, it } from 'vitest';
 import {
   officeParts,
@@ -59,6 +62,29 @@ describe('office contract v1', () => {
       count: 1,
     });
     expect((await convertDocx(pack(), 'android')).tree).toEqual(doc.tree);
+  });
+  it('keeps alternative text when the package gate excludes image bytes', async () => {
+    const parts = officeParts();
+    parts['word/media/pixel.png'] = new Uint8Array(OFFICE_LIMITS.image + 1);
+    // Store without deflation to isolate the image bound from the ratio gate.
+    const { tree, report, media } = await convertDocx(
+      pack(parts, 0),
+      'android',
+    );
+    expect(media).toHaveLength(0);
+    expect(report.omissions).toContainEqual({
+      category: 'Image byte limit',
+      part: 'word/media/pixel.png',
+      count: 1,
+    });
+    const html = renderToStaticMarkup(
+      createElement(DocxArticle, {
+        doc: { tree, report, images: [], dispose: () => undefined },
+        navigate: () => undefined,
+      }),
+    );
+    expect(html).toContain('[Image omitted: Sample pixel]');
+    expect(html).toContain('After field');
   });
   it('retains text but withholds blocked links', async () => {
     const p = officeParts();

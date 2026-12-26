@@ -13,8 +13,8 @@ import type { MetadataContribution } from '../domain/metadata';
 import type { MarkdownExternalLinkGateway } from '../domain/markdown-gateway';
 import { writeClipboardText } from '../domain/clipboard-gateway';
 import { classifyMarkdownTarget } from '../domain/markdown-url';
-import { OfficeError, type OfficeFailure } from '../domain/docx-contract';
-import { openDocx, type OpenOfficeDocument } from '../domain/docx-source';
+import type { OfficeFailure } from '../domain/docx-contract';
+import { officeFailureReason, openDocx, type OpenOfficeDocument } from '../domain/docx-source';
 import { useDocumentVisibility } from '../domain/use-document-visibility';
 import { officeMetadata } from '../domain/docx-metadata';
 import { DocxArticle, findOfficeText, jump } from './DocxArticle';
@@ -90,8 +90,7 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
           setDoc(result);
         })
         .catch((e: unknown) => {
-          if (!controller.signal.aborted)
-            setError(e instanceof OfficeError ? e.reason : 'invalid');
+          if (!controller.signal.aborted) setError(officeFailureReason(e));
         });
       return () => {
         controller.abort();

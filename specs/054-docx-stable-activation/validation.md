@@ -1,0 +1,7 @@
+# S054 verification record
+
+On 2026-12-25 local time, the hosted registration test failed before DOCX was declared. The first package checks identified missing Windows association restoration and Linux desktop registration. The corrected [focused checks](https://github.com/shruggietech/glitchpad/actions/runs/51896267569/job/160449046828) passed 34 DOCX tests. The [platform and release contracts](https://github.com/shruggietech/glitchpad/actions/runs/51896267569/job/160449046418) passed with 33 desktop extensions and 22 Linux MIME types.
+
+On [PR #303](https://github.com/shruggietech/glitchpad/pull/303), the first head exposed stale fuzz workspace identity and a website expectation for the previous release. The minimum browser also failed before conversion. An [isolated replay](https://github.com/shruggietech/glitchpad/actions/runs/51896902573/job/160451097217) identified Chromium 69 rejecting the module worker constructor. The [corrected replay](https://github.com/shruggietech/glitchpad/actions/runs/51897074400/job/160451621494) passed with the bundled classic worker and a positional transfer list.
+
+These focused results guide the implementation. T006 requires separate final-source CI, external review, actual native packages, ten installed profiles and accepted-byte verification. Use the final PR receipt for execution status, exact IDs and any remaining limitations. No tag, publication or deployment is part of this slice.

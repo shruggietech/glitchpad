@@ -430,7 +430,7 @@ test('landing copy keeps the current release, canonical brand, and navigation co
   const workspace = JSON.parse(
     await readFile(join(repositoryRoot, 'package.json'), 'utf8'),
   );
-  assert.ok(home.includes('v' + workspace.version + ' PDF viewing source'));
+  assert.ok(home.includes('v' + workspace.version + ' DOCX viewing source'));
   assert.match(home, /View your files\./);
   assert.match(
     home,

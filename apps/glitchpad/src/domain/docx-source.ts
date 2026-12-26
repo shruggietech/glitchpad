@@ -79,7 +79,7 @@ export async function convertInWorker(
 ): Promise<OfficeDocument> {
   requireOffice(!signal.aborted, 'unavailable');
   const worker = new Worker(new URL('./docx-worker.ts', import.meta.url), {
-    type: 'module',
+    name: 'glitchpad-docx',
   });
   let timer: number | undefined;
   let cancel: () => void = () => {};

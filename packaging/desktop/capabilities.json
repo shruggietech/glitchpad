@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "0.3.1",
+  "release": "0.4.0",
   "families": [
     {
       "id": "markdown",
@@ -135,6 +135,17 @@
       "renderer": "pdf",
       "association": true,
       "dialog": true
+    },
+    {
+      "id": "docx",
+      "description": "Word document",
+      "extensions": ["docx"],
+      "media_types": [
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ],
+      "renderer": "docx",
+      "association": true,
+      "dialog": true
     }
   ],
   "forbidden_extensions": [
@@ -142,7 +153,6 @@
     "aab",
     "apk",
     "dll",
-    "docx",
     "exe",
     "msi",
     "odp",

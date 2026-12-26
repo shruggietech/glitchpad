@@ -17,7 +17,12 @@ self.onmessage = async ({
     self.postMessage({ document }, { transfer: document.media });
   } catch (error) {
     self.postMessage({
-      failure: error instanceof OfficeError ? error.reason : 'invalid',
+      failure:
+        error instanceof OfficeError
+          ? error.reason
+          : error instanceof RangeError
+            ? 'limit'
+            : 'invalid',
     });
   }
 };

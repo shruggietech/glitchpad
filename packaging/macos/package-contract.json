@@ -2,15 +2,16 @@
   "schema_version": 1,
   "platform": "macos",
   "architecture": "universal",
-  "candidate_version": "0.3.1",
+  "candidate_version": "0.4.0",
   "artifact": {
     "kind": "dmg",
-    "name": "glitchpad-0.3.1-macos-universal.dmg"
+    "name": "glitchpad-0.4.0-macos-universal.dmg"
   },
   "document_extensions": [
     "bmp",
     "cjs",
     "css",
+    "docx",
     "gif",
     "htm",
     "html",
@@ -71,7 +72,7 @@
   },
   "official": {
     "authorized_event": "workflow_dispatch_stage",
-    "tag_pattern": "v0.3.1",
+    "tag_pattern": "v0.4.0",
     "trust_state": "adhoc_non_notarized_community",
     "required_application_signature_status": "ad_hoc",
     "required_dmg_signature_status": "not_signed",

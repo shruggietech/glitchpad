@@ -1,5 +1,5 @@
 {
-  "version": "0.3.1",
+  "version": "0.4.0",
   "bundle": {
     "active": true,
     "targets": ["app", "dmg"],
@@ -116,6 +116,13 @@
         "description": "PDF document",
         "ext": ["pdf"],
         "mimeType": "application/pdf",
+        "role": "Viewer"
+      },
+      {
+        "name": "Glitchpad DOCX",
+        "description": "Word document",
+        "ext": ["docx"],
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "role": "Viewer"
       }
     ],

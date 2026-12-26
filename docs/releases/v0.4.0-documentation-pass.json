@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "record_kind": "prepared_documentation_pass",
+  "target_version": "0.4.0",
+  "prior_version": "0.3.1",
+  "reviewed_slices": ["S053", "S054"],
+  "sections_reviewed": [
+    "1",
+    "5",
+    "20",
+    "21",
+    "22",
+    "23",
+    "24",
+    "25",
+    "26",
+    "28",
+    "29",
+    "30",
+    "31",
+    "32",
+    "33",
+    "35",
+    "36",
+    "Appendix A",
+    "Appendix B",
+    "Appendix F",
+    "Appendix K"
+  ],
+  "capability_rows_changed": ["docx"],
+  "platform_rows_changed": ["windows", "macos", "linux", "android"],
+  "security_changes": [
+    "Bounded archive and XML parsing, typed relationships, isolated conversion and sanitized output",
+    "No macro or field execution, remote part loading or writes. Preserve the PDF release evidence gate."
+  ],
+  "contributor_tool_changes": [
+    "Reproduce original fixtures with node scripts/generate-docx-corpus.mjs --write",
+    "Validate DOCX delivery and semantic navigation in packaged WebViews and Android release instrumentation."
+  ],
+  "changelog_fragments": ["changelog.d/085.added.md", "changelog.d/S054.md"],
+  "prepared_utc": "2026-12-26T04:22:01.165Z",
+  "approval_state_at_preparation": "pending_owner_review",
+  "approver": null,
+  "approval_evidence": null,
+  "approval_basis": "owner_merge_and_later_publication_authorization"
+}

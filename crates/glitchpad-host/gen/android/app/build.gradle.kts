@@ -44,6 +44,7 @@ android {
     testBuildType = instrumentationBuildType
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../../../../fixtures/images"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../../../../fixtures/pdf"))
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../../../../fixtures/docx"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../../../../packaging/android/release-test-notices"))
     compileSdk = 36
     ndkVersion = "28.2.13676358"
@@ -54,7 +55,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.3.1")
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.4.0")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

@@ -29,7 +29,7 @@ export function validateReleaseContract(contract) {
   targetReleaseIdentity(contract);
   const scope = contract.release_scope;
   if (
-    scope?.capability !== 'pdf' ||
+    scope?.capability !== 'docx' ||
     !Array.isArray(scope.slices) ||
     scope.slices.length === 0 ||
     new Set(scope.slices).size !== scope.slices.length ||

@@ -78,7 +78,9 @@ export function AboutPanel({
             Open PDFs with Open file, a desktop file association, or Android
             Open/Share. PDF controls provide pages and fit; More PDF tools
             contains search, outline, thumbnails, links, file information and
-            Print. PDFs remain read only. DOCX and ODT viewing are planned.
+            Print. PDFs remain read only. Read Word documents by heading, find
+            text and inspect omitted content. DOCX layout is approximate and
+            read only. ODT viewing is planned.
           </p>
         </>
       )}

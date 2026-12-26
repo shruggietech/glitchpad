@@ -119,6 +119,6 @@ export function pack(parts = officeParts(), level: 0 | 6 = 6) {
         typeof body === 'string' ? strToU8(body) : body,
       ]),
     ),
-    { level },
+    { level, mtime: new Date(2020, 0, 1) },
   );
 }

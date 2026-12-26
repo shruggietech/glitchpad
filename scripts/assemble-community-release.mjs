@@ -227,13 +227,14 @@ export async function assembleCommunityRelease({
       }
     }
   }
-  const pdfConformance =
-    contract.release_scope?.capability === 'pdf'
-      ? await collectPdfReleaseEvidence({
-          files: available,
-          source: sourceCommit,
-        })
-      : null;
+  const pdfConformance = ['pdf', 'docx'].includes(
+    contract.release_scope?.capability,
+  )
+    ? await collectPdfReleaseEvidence({
+        files: available,
+        source: sourceCommit,
+      })
+    : null;
   await mkdir(output, { recursive: true });
   const artifacts = [];
   for (const name of contract.artifacts) {

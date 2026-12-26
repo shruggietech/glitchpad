@@ -889,17 +889,22 @@ pub(crate) fn record_desktop_pdf_probe(
     Ok(())
 }
 
-/// Requests actual running-instance delivery of the fixed second PDF fixture.
+/// Requests actual running-instance delivery of the fixed PDF or DOCX fixture.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn request_desktop_pdf_probe_switch(
+    docx: bool,
     state: tauri::State<'_, LifecycleProbeState>,
 ) -> Result<(), CoreError> {
     let root = state.pdf_probe_root()?.ok_or_else(workflow_error)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(root.join("pdf-switch-request.marker"))
+        .open(root.join(if docx {
+            "docx-switch-request.marker"
+        } else {
+            "pdf-switch-request.marker"
+        }))
         .map_err(|_| workflow_error())?;
     file.write_all(b"requested\n")
         .map_err(|_| workflow_error())?;

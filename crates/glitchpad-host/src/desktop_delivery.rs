@@ -24,7 +24,7 @@ const IMAGE_EXTENSIONS: &[&str] = &[
 const GOVERNED_EXTENSIONS: &[&str] = &[
     "cjs", "css", "htm", "html", "js", "json", "jsonc", "jsx", "markdown", "md", "mermaid", "mjs",
     "mmd", "py", "rs", "toml", "ts", "tsx", "txt", "yaml", "yml", "png", "jpg", "jpeg", "webp",
-    "bmp", "tif", "tiff", "gif", "svg", "ico", "pdf",
+    "bmp", "tif", "tiff", "gif", "svg", "ico", "pdf", "docx",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -121,7 +121,7 @@ impl DesktopDeliveryQueue {
         let mut accepted = 0;
         for resource in resources {
             let acquired = match resource {
-                Ok(path) if openable_extension(&path) => {
+                Ok(path) if governed_extension(&path) => {
                     let delivery = match kind {
                         DesktopDeliveryKind::Dialog => DesktopDelivery::dialog(path),
                         DesktopDeliveryKind::Drop => DesktopDelivery::dropped(path),
@@ -236,13 +236,6 @@ impl DesktopDeliveryQueue {
             )
         })
     }
-}
-
-fn openable_extension(path: &Path) -> bool {
-    governed_extension(path)
-        || path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"))
 }
 
 fn governed_extension(path: &Path) -> bool {
@@ -585,9 +578,9 @@ mod tests {
     }
 
     #[test]
-    fn explicit_docx_delivery_does_not_register_a_stable_association() {
+    fn governed_docx_delivery_reaches_the_source_queue() {
         let (_root, path) = fixture("chapter.DOCX");
-        assert!(!super::governed_extension(&path));
+        assert!(super::governed_extension(&path));
         let queue = DesktopDeliveryQueue::new();
         let host = DesktopSourceHost::new();
         assert_eq!(

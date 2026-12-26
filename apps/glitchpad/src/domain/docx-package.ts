@@ -74,6 +74,7 @@ export function preparePackage(
     defaults = new Map<string, string>(),
     overrides = new Map<string, string>();
   const images = new Set<string>();
+  const documentParts = new Set<string>();
   const bindings = new Map<string, Map<string, string>>();
   const captions: string[] = [];
   let nodes = 0,
@@ -196,10 +197,12 @@ export function preparePackage(
         main++;
       }
       for (const role of ['styles', 'numbering', 'footnotes', 'endnotes']) {
-        if (type === office + role)
+        if (type === office + role) {
           requireOffice(
             owner === 'word/document.xml' && path === 'word/' + role + '.xml',
           );
+          documentParts.add(path);
+        }
       }
       if (type === office + 'image') {
         requireOffice(
@@ -252,7 +255,7 @@ export function preparePackage(
                   role +
                   '+xml',
             );
-            requireOffice(edges.get('word/document.xml')?.includes(name));
+            requireOffice(documentParts.has(name));
           }
         }
         if (allowedParts.test(name)) {

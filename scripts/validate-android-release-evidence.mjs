@@ -146,6 +146,23 @@ export function validateReleaseRow(row, expected) {
   }
   if (expected.caseId === 'pdf') {
     const pdf = row.observations ?? {};
+    const word = pdf.docx;
+    required(
+      word?.semantic === true &&
+        word.heading_focus === true &&
+        word.image === true &&
+        word.search_matches === 2 &&
+        word.viewport_width > 0 &&
+        word.heading_height > 0 &&
+        word.source_unchanged === true &&
+        word.fixture_sha256 ===
+          digest(
+            readFileSync(
+              new URL('../fixtures/docx/word-2013.docx', import.meta.url),
+            ),
+          ),
+      'DOCX delivery or semantic proof missing',
+    );
     const measured = pdf.measurements;
     required(
       typeof identity.architecture === 'string' &&
@@ -370,6 +387,12 @@ export async function validateReleaseCapture({ directory, caseId, expected }) {
     );
   }
   if (caseId === 'pdf') {
+    const visible = await readFile(join(directory, 's054-docx.png'));
+    required(
+      visible.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
+        digest(visible) === row.observations.docx.screenshot_sha256,
+      'DOCX screenshot missing/mismatch',
+    );
     for (const range of ['selected', 'all']) {
       const bytes = await readFile(
         join(directory, 's049-print-output-' + range + '.pdf'),

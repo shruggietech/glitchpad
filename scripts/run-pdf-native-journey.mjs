@@ -174,8 +174,10 @@ const fixture = resolve('fixtures/pdf/s049-compatibility.pdf');
 const original = await readFile(fixture);
 await copyFile(fixture, join(probe, 's049-compatibility.pdf'));
 await copyFile(fixture, join(probe, 'warm-delivery.pdf'));
-let switchDelivered = false;
-let switchProcess = null;
+const wordName = 'word-2013.docx';
+const wordOriginal = await readFile(resolve('fixtures/docx', wordName));
+await writeFile(join(probe, wordName), wordOriginal);
+const deliveries = new Map();
 await writeFile(join(probe, 'enabled.marker'), 'enabled\n');
 await writeFile(join(probe, 'pdf-journey-request.marker'), 'requested\n');
 const launchEpoch = Date.now();
@@ -210,30 +212,35 @@ try {
   let result;
   const deadline = Date.now() + 240000;
   while (Date.now() < deadline) {
-    if (
-      !switchDelivered &&
-      (await readFile(join(probe, 'pdf-switch-request.marker'), 'utf8').catch(
-        () => null,
-      )) === 'requested\n'
-    ) {
-      switchDelivered = true;
-      const switchEnv = { ...process.env };
-      delete switchEnv.GLITCHPAD_LIFECYCLE_PROBE_DIR;
-      switchProcess = spawn(binary, [join(probe, 'warm-delivery.pdf')], {
-        env: switchEnv,
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      switchProcess.on('error', (error) => {
-        stderr += String(error);
-      });
-      switchProcess.stdout.on('data', (bytes) => {
-        stdout = (stdout + bytes).slice(-131072);
-      });
-      switchProcess.stderr.on('data', (bytes) => {
-        stderr = (stderr + bytes).slice(-131072);
-      });
-    }
+    for (const [format, name] of [
+      ['pdf', 'warm-delivery.pdf'],
+      ['docx', wordName],
+    ])
+      if (
+        !deliveries.has(format) &&
+        (await readFile(
+          join(probe, format + '-switch-request.marker'),
+          'utf8',
+        ).catch(() => null)) === 'requested\n'
+      ) {
+        const switchEnv = { ...process.env };
+        delete switchEnv.GLITCHPAD_LIFECYCLE_PROBE_DIR;
+        const switchProcess = spawn(binary, [join(probe, name)], {
+          env: switchEnv,
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        deliveries.set(format, switchProcess);
+        switchProcess.on('error', (error) => {
+          stderr += String(error);
+        });
+        switchProcess.stdout.on('data', (bytes) => {
+          stdout = (stdout + bytes).slice(-131072);
+        });
+        switchProcess.stderr.on('data', (bytes) => {
+          stderr = (stderr + bytes).slice(-131072);
+        });
+      }
     let data = await readFile(
       join(probe, 'pdf-journey-result.json'),
       'utf8',
@@ -317,11 +324,24 @@ try {
   assert.equal(result.source_commit, expectedSource);
   assert.equal(result.source_unchanged, true);
   assert.equal(
-    switchDelivered,
+    deliveries.has('pdf'),
     true,
     'actual running-instance PDF delivery required',
   );
   assert.equal(result.journey.warm_delivery, true);
+  assert.ok(deliveries.has('docx'));
+  assert.deepEqual(await readFile(join(probe, wordName)), wordOriginal);
+  const word = result.journey.docx;
+  assert.ok(
+    word?.semantic &&
+      word.image &&
+      word.heading_focus &&
+      word.search_matches === 2 &&
+      word.heading_height > 0 &&
+      word.viewport_width > 0,
+  );
+  word.fixture_sha256 = sha256(wordOriginal);
+  word.source_unchanged = true;
   assert.equal(
     result.source_sha256,
     createHash('sha256').update(original).digest('hex'),
@@ -392,7 +412,8 @@ try {
   );
 } finally {
   if (printProbe.exitCode === null) printProbe.kill();
-  if (switchProcess && switchProcess.exitCode === null) switchProcess.kill();
+  for (const entry of deliveries.values())
+    if (entry.exitCode === null) entry.kill();
   await writeFile(join(output, 'native-print-dialogs.log'), printDialogLog);
   if (child.exitCode === null) child.kill();
   await writeFile(join(output, 'stdout.log'), stdout);

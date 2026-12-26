@@ -59,7 +59,7 @@ function candidate() {
 
 test('repository Windows package configuration is internally consistent', async () => {
   assert.deepEqual(await checkWindowsConfiguration(repositoryRoot), {
-    capabilityCount: 32,
+    capabilityCount: 33,
     artifactCount: 2,
   });
 });

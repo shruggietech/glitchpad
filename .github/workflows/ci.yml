@@ -601,6 +601,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --yes qpdf
       - run: node scripts/check-pdf-fixtures.mjs --stage-reading-journey
       - run: node scripts/prepare-pdf-assets.mjs
+      - run: node scripts/generate-docx-corpus.mjs
       - run: node --test scripts/prepare-pdf-assets.test.mjs scripts/pdf-conformance.test.mjs
       - run: pnpm --filter @shruggietech/glitchpad exec vitest run src/domain/pdf-
       - run: pnpm build

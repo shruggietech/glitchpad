@@ -42,6 +42,9 @@ const pdfFixtureSha = sha(
     new URL('../fixtures/pdf/s049-compatibility.pdf', import.meta.url),
   ),
 );
+const wordSha = sha(
+  await readFile(new URL('../fixtures/docx/word-2013.docx', import.meta.url)),
+);
 const printedPdf = Buffer.from(
   '%PDF-1.7\n' + 'fixture '.repeat(30) + '\n%%EOF\n',
 );
@@ -106,6 +109,16 @@ function row(caseId) {
       physical_output_confirmed: false,
     });
     result.observations = {
+      docx: {
+        fixture_sha256: wordSha,
+        semantic: true,
+        heading_focus: true,
+        image: true,
+        source_unchanged: true,
+        search_matches: 2,
+        heading_height: 25,
+        viewport_width: 360,
+      },
       fixture_sha256: pdfFixtureSha,
       cold_resolved_view: true,
       warm_resolved_send: true,
@@ -301,6 +314,10 @@ async function fixture(mode = 'full') {
         file: 's048-' + caseId + '.png',
         sha256: sha(png),
       };
+      if (caseId === 'pdf') {
+        receipt.observations.docx.screenshot_sha256 = sha(png);
+        await writeFile(join(path, 's054-docx.png'), png);
+      }
       const bytes = Buffer.from(JSON.stringify(receipt));
       await writeFile(join(path, 's048-' + caseId + '.json'), bytes);
       await writeFile(join(path, 's048-' + caseId + '.png'), png);
@@ -440,7 +457,7 @@ test('PDF is mandatory in full release campaigns', () => {
   missing.observations = {};
   assert.throws(
     () => validateReleaseRow(missing, { ...expected, caseId: 'pdf' }),
-    /PDF/u,
+    /DOCX/u,
   );
 });
 
@@ -449,6 +466,8 @@ test('PDF release rows reject false worker, fixture, input, cache, print and dis
   for (const mutate of [
     (p) => (p.facts.worker = 'false'),
     (p) => (p.fixture_sha256 = 'c'.repeat(64)),
+    (p) => (p.docx.heading_focus = false),
+    (p) => (p.docx.fixture_sha256 = 'a'.repeat(64)),
     (p) => (p.cold_resolved_view = false),
     (p) => (p.warm_resolved_send = false),
     (p) => (p.stream_cache_removed = false),
@@ -462,7 +481,7 @@ test('PDF release rows reject false worker, fixture, input, cache, print and dis
     mutate(changed.observations);
     assert.throws(
       () => validateReleaseRow(changed, { ...expected, caseId: 'pdf' }),
-      /PDF/u,
+      /PDF|DOCX/u,
     );
   }
 });

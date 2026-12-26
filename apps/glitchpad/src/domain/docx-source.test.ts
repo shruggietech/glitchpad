@@ -96,6 +96,28 @@ describe('Word document delivery and resource ownership', () => {
         text_document: null,
       });
   });
+  it('classifies snapshot allocation failure as a resource limit', async () => {
+    const Original = Uint8Array;
+    vi.stubGlobal(
+      'Uint8Array',
+      new Proxy(Original, {
+        construct(target, args) {
+          if (args[0] === session.source.byte_length)
+            throw new RangeError('allocation failed');
+          return Reflect.construct(target, args) as Uint8Array;
+        },
+      }),
+    );
+    try {
+      const failure = await openDocx(
+        session,
+        new AbortController().signal,
+      ).catch(officeFailureReason);
+      expect(failure).toBe('limit');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('refuses excessive source size before reading', async () => {
     await expect(
       openDocx(
@@ -129,7 +151,9 @@ describe('Word document delivery and resource ownership', () => {
     expect(officeFailureReason(new PdfFailure('permission_revoked'))).toBe(
       'unavailable',
     );
-    expect(officeFailureReason(new PdfFailure('source_changed'))).toBe('changed');
+    expect(officeFailureReason(new PdfFailure('source_changed'))).toBe(
+      'changed',
+    );
     expect(officeFailureReason(new PdfFailure('malformed'))).toBe('invalid');
   });
   it('does not read stale or cancelled bytes', async () => {

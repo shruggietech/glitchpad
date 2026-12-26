@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { installDocx } from './check-docx-reader.mjs';
 import { checkPdfConformanceCorpus } from './check-pdf-conformance-corpus.mjs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -104,6 +105,38 @@ try {
       },
     },
   ).outputText;
+  const word = await browser.newPage();
+  try {
+    await word.setViewport({ width: 360, height: 680, hasTouch: true });
+    await word.evaluateOnNewDocument(nativeSeam);
+    await word.evaluateOnNewDocument(
+      installDocx,
+      Array.from(
+        await readFile(resolve(root, 'fixtures/docx/native/word-2013.docx')),
+      ),
+      false,
+      false,
+    );
+    await word.evaluateOnNewDocument(
+      await readFile(resolve(root, 'scripts/pdf-reading-journey.js'), 'utf8'),
+    );
+    await word.goto('http://127.0.0.1:' + server.address().port, {
+      waitUntil: 'load',
+    });
+    await word.waitForSelector('.empty-state button');
+    await word.click('.empty-state button');
+    const proof = await word.evaluate(function () {
+      return window.runGlitchpadDocxReadingJourney();
+    });
+    assert.equal(proof.search_matches, 2);
+    await writeFile(
+      resolve(output, 'docx.json'),
+      JSON.stringify({ version, proof }, null, 2) + '\n',
+    );
+    await word.screenshot({ path: resolve(output, 'docx.png') });
+  } finally {
+    await word.close();
+  }
   await page.evaluateOnNewDocument(nativeSeam);
   await page.evaluateOnNewDocument(function (encoded) {
     var binary = atob(encoded),

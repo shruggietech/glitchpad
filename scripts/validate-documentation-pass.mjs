@@ -8,7 +8,7 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export function validatePreparedDocumentationPass(receipt, contract) {
   const scope = contract.release_scope;
   required(
-    scope?.capability === 'pdf' &&
+    scope?.capability === 'docx' &&
       Array.isArray(scope.slices) &&
       scope.slices.length > 0 &&
       scope.slices.every((s) => /^S[0-9]{3}$/u.test(s)),
@@ -52,14 +52,25 @@ export function validatePreparedDocumentationPass(receipt, contract) {
   );
   required(
     Array.isArray(receipt.sections_reviewed) &&
-      ['1', '5', '20', '24', '25', '26', '31', '33', '36'].every((s) =>
-        receipt.sections_reviewed.includes(s),
-      ),
+      [
+        '1',
+        '5',
+        '20',
+        '21',
+        '22',
+        '23',
+        '24',
+        '25',
+        '26',
+        '31',
+        '33',
+        '36',
+      ].every((s) => receipt.sections_reviewed.includes(s)),
     'critical specification sections missing',
   );
   required(
-    same(receipt.capability_rows_changed, ['pdf']),
-    'PDF capability change missing',
+    same(receipt.capability_rows_changed, ['docx']),
+    'DOCX capability change missing',
   );
   required(
     same(receipt.platform_rows_changed, [
@@ -80,10 +91,10 @@ export function validatePreparedDocumentationPass(receipt, contract) {
       field + ' missing',
     );
   required(
-    same(
-      receipt.changelog_fragments,
-      scope.slices.map((s) => 'changelog.d/' + s + '.md'),
-    ),
+    same(receipt.changelog_fragments, [
+      'changelog.d/085.added.md',
+      'changelog.d/S054.md',
+    ]),
     'chronological fragment set mismatch',
   );
   required(

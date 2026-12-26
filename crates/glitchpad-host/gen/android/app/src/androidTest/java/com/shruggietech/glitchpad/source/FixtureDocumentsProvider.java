@@ -132,7 +132,7 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
     if (!directory.exists() && !directory.mkdirs()) {
       throw new IllegalStateException("fixture_directory_create_failed");
     }
-    for (String name : new String[] {"s049-compatibility.pdf", "s049-small.pdf", "s049-malformed.pdf"}) {
+    for (String name : new String[] {"s049-compatibility.pdf", "s049-small.pdf", "s049-malformed.pdf", "word-2013.docx"}) {
       try { FixtureCanonicalFiles.initialize(new File(directory, name), () -> getContext().getAssets().open(name), false); }
       catch (IOException error) { throw new IllegalStateException("pdf_fixture_copy_failed", error); }
     }
@@ -383,6 +383,7 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
   }
 
   private static String mimeType(String name) {
+    if (name.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     if (name.endsWith(".pdf")) return "application/pdf";
     if ("s048-installed-application.apk".equals(name) || "s048-installed-instrumentation.apk".equals(name)) return "application/vnd.android.package-archive";
     if (name.endsWith(".png")) return "image/png";

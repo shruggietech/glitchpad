@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import DocxWorker from './docx-worker.ts?worker';
 import {
   externalRevisionMatches,
   noRendererCapabilities,
@@ -24,6 +25,7 @@ import { MAX_IMAGE_PNG_BYTES } from './image-contract';
 
 // Preserve the shared range transport's failure classes at the reader boundary.
 export function officeFailureReason(error: unknown): OfficeFailure {
+  if (error instanceof RangeError) return 'limit';
   if (error instanceof OfficeError) return error.reason;
   if (error instanceof PdfFailure) {
     if (error.code === 'source_changed') return 'changed';
@@ -77,9 +79,8 @@ export async function convertInWorker(
   signal: AbortSignal,
 ): Promise<OfficeDocument> {
   requireOffice(!signal.aborted, 'unavailable');
-  const worker = new Worker(new URL('./docx-worker.ts', import.meta.url), {
-    type: 'module',
-  });
+  // Vite serves native modules in development and emits a classic IIFE for Chromium 69.
+  const worker = new DocxWorker({ name: 'glitchpad-docx' });
   let timer: number | undefined;
   let cancel: () => void = () => {};
   try {

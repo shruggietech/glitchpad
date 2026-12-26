@@ -28,6 +28,7 @@
                 <data android:scheme="content" />
                 <data android:mimeType="application/json" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/toml" />
                 <data android:mimeType="application/x-typescript" />
                 <data android:mimeType="application/x-yaml" />
@@ -54,6 +55,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/json" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/toml" />
                 <data android:mimeType="application/x-typescript" />
                 <data android:mimeType="application/x-yaml" />

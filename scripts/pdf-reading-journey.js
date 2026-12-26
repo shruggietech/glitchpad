@@ -295,3 +295,83 @@ window.runGlitchpadPdfReadingJourney = async function () {
     });
   }
 };
+
+// Same semantic checks in WebView2, WKWebView, WebKitGTK and Android WebView.
+window.runGlitchpadDocxReadingJourney = async function () {
+  var start = Date.now();
+  async function until(test, label) {
+    while (Date.now() - start < 45000) {
+      var value = test();
+      if (value) return value;
+      await new Promise(function (done) {
+        setTimeout(done, 50);
+      });
+    }
+    throw Error(
+      'DOCX ' + label + ' timed out: ' + document.body.innerText.slice(0, 350),
+    );
+  }
+  function get(selector) {
+    return document.querySelector(selector);
+  }
+  var page = await until(function () {
+    var article = get('.docx-page'),
+      image = get('.docx-page img');
+    return article && image && image.naturalWidth === 1 && article;
+  }, 'image and article');
+  var reader = get('.docx-reader'),
+    heading = page.querySelector('h1');
+  var box = heading.getBoundingClientRect();
+  if (
+    heading.textContent !== 'Field notes Ω' ||
+    box.width <= 0 ||
+    box.height <= 0 ||
+    box.right <= 0 ||
+    box.left >= innerWidth ||
+    box.top >= innerHeight ||
+    box.bottom <= 0 ||
+    reader.scrollWidth > reader.clientWidth + 1 ||
+    page.querySelector('th').textContent !== 'Tree' ||
+    !page.textContent.includes('Field source') ||
+    !page.textContent.includes('Final note') ||
+    !page.textContent.includes('After equation') ||
+    page.textContent.includes('INERT') ||
+    page.querySelector('script,iframe,object,embed,form')
+  )
+    throw Error('DOCX layout or semantic content mismatch');
+  var visible = Date.now() - start;
+  get('.docx-bar button:nth-child(2)').click();
+  var select = await until(function () {
+    return get('.docx-task select');
+  }, 'outline');
+  select.value = '0';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await until(function () {
+    return document.activeElement === heading;
+  }, 'heading focus');
+  get('.docx-bar button:first-child').click();
+  var field = await until(function () {
+    return get('.docx-task input');
+  }, 'find');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(
+    field,
+    'Birch',
+  );
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  for (var i = 1; i <= 2; i++) {
+    get('.docx-task button[type=submit]').click();
+    await until(function () {
+      var status = get('.docx-task [role=status]');
+      return status && status.textContent === i + ' of 2';
+    }, 'find result ' + i);
+  }
+  return {
+    semantic: true,
+    image: true,
+    heading_focus: true,
+    search_matches: 2,
+    viewport_width: innerWidth,
+    heading_height: box.height,
+    visible_ms: visible,
+  };
+};

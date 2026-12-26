@@ -206,6 +206,7 @@
         ];
         await window.__TAURI_INTERNALS__.invoke(
           'request_desktop_pdf_probe_switch',
+          { docx: false },
         );
         await wait(function () {
           return (
@@ -229,6 +230,11 @@
         window.removeEventListener('glitchpad-pdf-disposed', observeDisposal);
         proof.disposal = disposals[disposals.length - 1];
         proof.warm_delivery = true;
+        await window.__TAURI_INTERNALS__.invoke(
+          'request_desktop_pdf_probe_switch',
+          { docx: true },
+        );
+        proof.docx = await window.runGlitchpadDocxReadingJourney();
         clearInterval(memoryTimer);
         if (memoryPending) await memoryPending;
         if (memoryFailure)

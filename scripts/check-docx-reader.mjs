@@ -5,7 +5,7 @@ import { installNativeSeams } from './check-android-authoring-layout.mjs';
 
 // Only source and image IPC are simulated. Exercise the shipped app, worker,
 // sanitizer, focus handling, command bindings and inspector in a real WebView engine.
-function installDocx(bytes, omitImage) {
+export function installDocx(bytes, omitImage, interrupt = true) {
   const host = window.__TAURI_INTERNALS__;
   const invoke = host.invoke.bind(host);
   const identity = {
@@ -31,7 +31,7 @@ function installDocx(bytes, omitImage) {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   window.readerTerminated = false;
-  if (!omitImage) {
+  if (interrupt && !omitImage) {
     const NativeWorker = window.Worker;
     let first = true;
     window.Worker = class extends NativeWorker {

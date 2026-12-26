@@ -32,7 +32,7 @@ const sanitizer = unified().use(rehypeSanitize, {
 
 // Parse the converter output as detached data. Neither the browser's HTML
 // loader nor a native command ever receives a URL or markup from this tree.
-function toSemantic(
+export function toSemantic(
   html: string,
   report: OfficeReport,
   captions: string[],

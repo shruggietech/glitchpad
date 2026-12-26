@@ -149,6 +149,15 @@
           "extensions": ["pdf"]
         }
       ]
+    },
+    {
+      "id": "docx",
+      "mappings": [
+        {
+          "media_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "extensions": ["docx"]
+        }
+      ]
     }
   ],
   "package_owned_types": ["application/x-typescript", "text/vnd.mermaid"]

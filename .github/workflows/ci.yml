@@ -559,7 +559,7 @@ jobs:
         run: |
           rustup toolchain install nightly-2026-10-31 --profile minimal
           cargo install cargo-fuzz --version 0.13.2 --locked
-      - name: Verify valid seeds reach pixel decoding
+      - name: Verify image and ODT seeds reach decoded output
         shell: bash
         run: |
           set -euo pipefail
@@ -578,6 +578,24 @@ jobs:
         with:
           name: image-fuzz-qualification
           path: .tmp/s043-fuzz/
+          if-no-files-found: error
+      - name: Run bounded ODT package and XML campaign
+        shell: bash
+        run: |
+          set -euo pipefail
+          corpus=.tmp/s057-fuzz/corpus
+          mkdir -p "$corpus"
+          cp fixtures/odt/native/reader.odt "$corpus/"
+          for part in 0 1 2 3 4 5; do
+            printf '%b' "\\x0$part\\x00\\x00" > "$corpus/part-$part"
+          done
+          cargo +nightly-2026-10-31 fuzz run odt_boundaries "$corpus" -- -max_total_time=60 -timeout=10 -rss_limit_mb=1536 -max_len=65536 -seed=57 -artifact_prefix=.tmp/s057-fuzz/ 2>&1 | tee .tmp/s057-fuzz/campaign.log
+      - name: Retain ODT campaign and findings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: odt-fuzz-qualification
+          path: .tmp/s057-fuzz/
           if-no-files-found: error
 
   pdf:
@@ -611,14 +629,14 @@ jobs:
           mkdir -p /tmp/odt-reader
           ODT_FIXTURE_OUT=/tmp/odt-reader cargo test --locked -p glitchpad-core --test odt
           node scripts/check-app-layout.mjs --odt-fixtures /tmp/odt-reader
-      - run: node scripts/check-pdf-runtime.mjs
+      - run: node scripts/check-pdf-runtime.mjs --odt-fixtures /tmp/odt-reader
       - name: Install the actual minimum Chromium
         run: |
           mkdir -p /tmp/glitchpad-browser-compat/chromium/linux-576753 /tmp/glitchpad-browser-compat/client
           curl --fail --location --retry 2 https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/576753/chrome-linux.zip --output /tmp/glitchpad-browser-compat/chrome-linux.zip
           unzip -q /tmp/glitchpad-browser-compat/chrome-linux.zip -d /tmp/glitchpad-browser-compat/chromium/linux-576753
           npm install --prefix /tmp/glitchpad-browser-compat/client --ignore-scripts --no-audit --no-fund puppeteer-core@1.7.0
-      - run: node scripts/check-pdf-runtime.mjs --legacy
+      - run: node scripts/check-pdf-runtime.mjs --legacy --odt-fixtures /tmp/odt-reader
       - uses: actions/upload-artifact@v7
         if: always()
         with:

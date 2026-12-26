@@ -410,7 +410,7 @@ function renderIntroduction(parsed, workspace) {
     'Authoritative project documentation for Glitchpad.',
   )}${generatedMarker}
 
-Glitchpad is a fast, cross-platform viewer and editor for local files. This source defines v${workspace.version} read-only DOCX viewing with heading navigation, search, notes, tables and an omission report. Word layout is approximate. Editing, macros and field execution are excluded. ODT remains planned. The reader retains PDF viewing and system printing alongside Markdown, Mermaid, plain text, supported source files, bounded images and Android document tasks.
+Glitchpad is a fast, cross-platform viewer and editor for local files. This source defines v${workspace.version} read-only DOCX and ODT viewing with heading navigation, search, notes, tables and an omission report. The OpenDocument reader supports an OASIS 1.4 text subset. Layout is approximate. Both readers exclude editing, macros, formula evaluation and automatic external requests. The reader retains PDF viewing and system printing alongside Markdown, Mermaid, plain text, supported source files, bounded images and Android document tasks.
 
 ## Technical Specification authority
 

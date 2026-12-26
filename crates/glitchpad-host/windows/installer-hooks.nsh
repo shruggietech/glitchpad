@@ -62,6 +62,7 @@
   !insertmacro GLITCHPAD_BACKUP_ASSOCIATION "ico" "Glitchpad ICO"
   !insertmacro GLITCHPAD_BACKUP_ASSOCIATION "pdf" "Glitchpad PDF"
   !insertmacro GLITCHPAD_BACKUP_ASSOCIATION "docx" "Glitchpad DOCX"
+  !insertmacro GLITCHPAD_BACKUP_ASSOCIATION "odt" "Glitchpad ODT"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
@@ -98,4 +99,5 @@
   !insertmacro GLITCHPAD_RESTORE_ASSOCIATION "ico" "Glitchpad ICO"
   !insertmacro GLITCHPAD_RESTORE_ASSOCIATION "pdf" "Glitchpad PDF"
   !insertmacro GLITCHPAD_RESTORE_ASSOCIATION "docx" "Glitchpad DOCX"
+  !insertmacro GLITCHPAD_RESTORE_ASSOCIATION "odt" "Glitchpad ODT"
 !macroend

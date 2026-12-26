@@ -44,7 +44,10 @@ test('stable image declarations agree across every native package', async () => 
         assert.ok(filter.media_types.includes(mime));
     }
   }
-  for (const ext of ['odt']) assert.ok(cap.forbidden_extensions.includes(ext));
+  for (const ext of ['ods', 'odp', 'zip']) {
+    assert.ok(cap.forbidden_extensions.includes(ext));
+    assert.ok(!intents.document_extensions.includes(ext));
+  }
 });
 
 test('owner-amended physical/manual evidence policy is explicit and never passed', async () => {
@@ -57,6 +60,7 @@ test('owner-amended physical/manual evidence policy is explicit and never passed
 
 for (const [format, mime] of [
   ['pdf', 'application/pdf'],
+  ['odt', 'application/vnd.oasis.opendocument.text'],
   [
     'docx',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -92,6 +96,7 @@ for (const [format, mime] of [
           platform + ' must register document once',
         );
         assert.deepEqual(declarations[0].ext, [format]);
+        assert.equal(declarations[0].mimeType, mime);
         assert.equal(declarations[0].role, 'Viewer');
       }
       const intents = await json('packaging/android/intent-map.json');

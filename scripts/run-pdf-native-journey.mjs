@@ -1,5 +1,6 @@
 import { startPdfPrintDialogProbe } from './lib/pdf-print-dialog-probe.mjs';
 import os from 'node:os';
+import { validateOfficeEvidence } from './lib/office-native-evidence.mjs';
 import { nativePdfConformanceRecord } from './lib/pdf-native-record.mjs';
 import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
@@ -174,9 +175,15 @@ const fixture = resolve('fixtures/pdf/s049-compatibility.pdf');
 const original = await readFile(fixture);
 await copyFile(fixture, join(probe, 's049-compatibility.pdf'));
 await copyFile(fixture, join(probe, 'warm-delivery.pdf'));
-const wordName = 'word-2013.docx';
-const wordOriginal = await readFile(resolve('fixtures/docx/native', wordName));
-await writeFile(join(probe, wordName), wordOriginal);
+const officeFixtures = [
+  ['docx', 'word-2013.docx'],
+  ['odt', 'reader.odt'],
+];
+for (const [format, name] of officeFixtures)
+  await copyFile(
+    resolve('fixtures', format, 'native', name),
+    join(probe, name),
+  );
 const deliveries = new Map();
 await writeFile(join(probe, 'enabled.marker'), 'enabled\n');
 await writeFile(join(probe, 'pdf-journey-request.marker'), 'requested\n');
@@ -214,7 +221,7 @@ try {
   while (Date.now() < deadline) {
     for (const [format, name] of [
       ['pdf', 'warm-delivery.pdf'],
-      ['docx', wordName],
+      ...officeFixtures,
     ])
       if (
         !deliveries.has(format) &&
@@ -329,19 +336,19 @@ try {
     'actual running-instance PDF delivery required',
   );
   assert.equal(result.journey.warm_delivery, true);
-  assert.ok(deliveries.has('docx'));
-  assert.deepEqual(await readFile(join(probe, wordName)), wordOriginal);
-  const word = result.journey.docx;
-  assert.ok(
-    word?.semantic &&
-      word.image &&
-      word.heading_focus &&
-      word.search_matches === 2 &&
-      word.heading_height > 0 &&
-      word.viewport_width > 0,
-  );
-  word.fixture_sha256 = sha256(wordOriginal);
-  word.source_unchanged = true;
+  for (const [format, name] of officeFixtures) {
+    assert.ok(deliveries.has(format), 'Missing installed delivery of ' + name);
+    const bytes = await readFile(join(probe, name));
+    assert.deepEqual(
+      bytes,
+      await readFile(resolve('fixtures', format, 'native', name)),
+    );
+    const proof = result.journey[format];
+    assert.ok(proof, 'Missing reading proof for ' + name);
+    proof.fixture_sha256 = sha256(bytes);
+    proof.source_unchanged = true;
+  }
+  validateOfficeEvidence(result.journey, 'running_instance');
   assert.equal(
     result.source_sha256,
     createHash('sha256').update(original).digest('hex'),

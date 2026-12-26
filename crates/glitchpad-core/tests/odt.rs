@@ -13,6 +13,16 @@ const MARKUP: &str = r##"<t:h t:outline-level="2">Chapter</t:h><t:p><t:bookmark 
 <table:table><table:title>Figures</table:title><table:table-header-rows><table:table-row><table:table-cell table:number-columns-spanned="2"><t:p>Header</t:p></table:table-cell></table:table-row></table:table-header-rows><table:table-row><table:table-cell table:number-columns-repeated="2" table:formula="of:=1+1"><t:p>2</t:p></table:table-cell></table:table-row></table:table>
 <t:p><d:frame><d:image x:href="Pictures/image.png"/><svg:title>Pixel</svg:title></d:frame><t:note t:id="n1" t:note-class="footnote"><t:note-citation>1</t:note-citation><t:note-body><t:p>Note body</t:p></t:note-body></t:note></t:p>"##;
 fn fixture(body: &str, extra: &str, manifest: &str) -> Vec<u8> {
+    transform_fixture(body, extra, manifest, |_, xml| xml.to_owned())
+}
+
+// Edit decoded XML before writing so each mutated part has a valid ZIP checksum.
+fn transform_fixture(
+    body: &str,
+    extra: &str,
+    manifest: &str,
+    transform: impl Fn(&str, &str) -> String,
+) -> Vec<u8> {
     let mut z = ZipWriter::new(Cursor::new(Vec::new()));
     let mut add = |path: &str, data: &[u8]| {
         z.start_file(
@@ -24,7 +34,15 @@ fn fixture(body: &str, extra: &str, manifest: &str) -> Vec<u8> {
             }),
         )
         .unwrap();
-        z.write_all(data).unwrap();
+        if std::path::Path::new(path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+        {
+            let text = transform(path, std::str::from_utf8(data).unwrap());
+            z.write_all(text.as_bytes()).unwrap();
+        } else {
+            z.write_all(data).unwrap();
+        }
     };
     add("mimetype", MIME.as_bytes());
     let ns = r#"xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:t="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:d="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:x="http://www.w3.org/1999/xlink" xmlns:st="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:f="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:m="urn:oasis:names:tc:opendocument:xmlns:meta:1.0""#;
@@ -187,4 +205,162 @@ fn odt_inherited_lists_explicit_resets_and_literal_references() {
         );
     }
     assert!(nodes[3]["properties"]["dataMarkdownTarget"].is_null());
+}
+
+#[test]
+fn native_package_and_version_matrix() {
+    use sha2::{Digest, Sha256};
+    let native = include_bytes!("../../../fixtures/odt/native/reader.odt");
+    assert_eq!(
+        hex::encode(Sha256::digest(native)),
+        "c9ddb6eea3f0660bbbf82e8b95b61fdd5b1f9d4e42e0bfe452b92521dfea9bd3"
+    );
+    let cancel = AtomicBool::new(false);
+    let mut expected = parse(native, false, &cancel).unwrap();
+    assert_eq!(
+        expected,
+        parse(&fixture(MARKUP, "", ""), false, &cancel).unwrap()
+    );
+    assert_eq!(expected["report"]["tables"], 1);
+    assert_eq!(expected["report"]["headings"], 1);
+    assert_eq!(expected["report"]["media"], 1);
+    assert_eq!(expected["report"]["omitted"], 1);
+    for version in ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"] {
+        let bytes = transform_fixture(MARKUP, "", "", |_, xml| {
+            xml.replace("version=\"1.4\"", &format!("version=\"{version}\""))
+                .replace("xmlns:t=", "xmlns:bodytext=")
+                .replace("<t:", "<bodytext:")
+                .replace("</t:", "</bodytext:")
+                .replace(" t:", " bodytext:")
+        });
+        expected["report"]["version"] = format!("OpenDocument Text {version}").into();
+        for android in [false, true] {
+            let result = parse(&bytes, android, &cancel);
+            if version == "1.5" {
+                assert_eq!(result, Err(Failure::Invalid));
+            } else {
+                assert_eq!(result.as_ref().unwrap(), &expected, "{version}/{android}");
+            }
+        }
+    }
+}
+
+#[test]
+fn cyclic_style_and_inert_fields_preserve_neighbors() {
+    let body = r#"<t:p>Before<t:span t:style-name="Bold">Style</t:span><t:date>2026-12-26</t:date><o:annotation><t:p>Private</t:p></o:annotation>After</t:p>"#;
+    let bytes = transform_fixture(body, "", "", |name, xml| match name {
+        "styles.xml" => xml.replace(
+            r#"st:name="Base""#,
+            r#"st:name="Base" st:parent-style-name="Bold""#,
+        ),
+        "meta.xml" => xml.replace(
+            "</o:meta>",
+            &format!(
+                "{}</o:meta>",
+                r#"<m:user-defined m:name="Flag">true</m:user-defined>"#.repeat(70)
+            ),
+        ),
+        _ => xml.to_owned(),
+    });
+    let doc = parse(&bytes, false, &AtomicBool::new(false)).unwrap();
+    let report = &doc["report"];
+    assert_eq!(report["comments"], true);
+    assert_eq!(report["properties"].as_array().unwrap().len(), 64);
+    for reason in [
+        "Cyclic or deep style",
+        "Unsupported field",
+        "Annotation",
+        "Property limit",
+    ] {
+        assert!(
+            report["omissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["category"] == reason),
+            "{reason}"
+        );
+    }
+    let parts = &doc["tree"]["children"][0]["children"];
+    assert_eq!(parts[0]["value"], "Before");
+    assert_eq!(parts[1]["children"][0]["children"][0]["value"], "Style");
+    assert_eq!(parts[2]["value"], "2026-12-26");
+    assert_eq!(parts[3]["value"], "After");
+    assert!(!doc.to_string().contains("Private"));
+}
+
+#[test]
+fn refuse_hostile_parts_before_presentation() {
+    let cancel = AtomicBool::new(false);
+    for (part, before, after, expected) in [
+        (
+            "META-INF/manifest.xml",
+            "content.xml",
+            "../content.xml",
+            Failure::Blocked,
+        ),
+        (
+            "META-INF/manifest.xml",
+            MIME,
+            "application/vnd.oasis.opendocument.spreadsheet",
+            Failure::Invalid,
+        ),
+        (
+            "content.xml",
+            "<o:document-content",
+            "<!DOCTYPE x [<!ENTITY value 'example'>]><o:document-content",
+            Failure::Blocked,
+        ),
+        (
+            "content.xml",
+            "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+            "urn:example:invalid",
+            Failure::Invalid,
+        ),
+        (
+            "styles.xml",
+            "<o:styles>",
+            "<o:styles><o:script/>",
+            Failure::Blocked,
+        ),
+        (
+            "meta.xml",
+            "<o:meta>",
+            r#"<o:meta><m:template x:href="file:///tmp/document"/>"#,
+            Failure::Blocked,
+        ),
+        ("settings.xml", "120", "&undeclared;", Failure::Blocked),
+    ] {
+        let input = transform_fixture(MARKUP, "", "", |name, xml| {
+            if part == name {
+                assert!(xml.contains(before));
+                xml.replace(before, after)
+            } else {
+                xml.to_owned()
+            }
+        });
+        for android in [false, true] {
+            assert_eq!(
+                parse(&input, android, &cancel),
+                Err(expected),
+                "{part}: {before}"
+            );
+        }
+    }
+}
+
+#[test]
+fn small_package_cannot_expand_into_unbounded_output() {
+    let bytes = fixture(
+        r#"<table:table><table:table-row table:number-rows-repeated="513"><table:table-cell><t:p><t:s t:c="4096"/></t:p></table:table-cell></table:table-row></table:table>"#,
+        "",
+        "",
+    );
+    assert!(bytes.len() < 4096);
+    for android in [false, true] {
+        assert_eq!(
+            parse(&bytes, android, &AtomicBool::new(false)),
+            Err(Failure::Limit)
+        );
+    }
 }

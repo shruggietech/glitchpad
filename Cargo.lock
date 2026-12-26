@@ -1329,7 +1329,7 @@ dependencies = [
 
 [[package]]
 name = "glitchpad-android-source"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -1339,7 +1339,7 @@ dependencies = [
 
 [[package]]
 name = "glitchpad-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "gif",
@@ -1363,7 +1363,7 @@ dependencies = [
 
 [[package]]
 name = "glitchpad-host"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "atomic-write-file",
  "crossbeam-channel",
@@ -5461,7 +5461,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "yoke"

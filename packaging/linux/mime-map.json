@@ -158,6 +158,15 @@
           "extensions": ["docx"]
         }
       ]
+    },
+    {
+      "id": "odt",
+      "mappings": [
+        {
+          "media_type": "application/vnd.oasis.opendocument.text",
+          "extensions": ["odt"]
+        }
+      ]
     }
   ],
   "package_owned_types": ["application/x-typescript", "text/vnd.mermaid"]

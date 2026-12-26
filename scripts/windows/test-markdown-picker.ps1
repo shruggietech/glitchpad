@@ -58,9 +58,9 @@ $record = [ordered]@{
     installer_sha256 = (Get-FileHash -LiteralPath $Installer).Hash
     windows = [Environment]::OSVersion.Version.ToString()
     state = 'first_launch_before_repair'
-    route = 'native_picker_markdown_and_word'
+    route = 'native_picker_markdown_docx_odt'
     stage = 'launch'
-    cases = [ordered]@{ rule = 'not_run'; minimal = 'not_run'; representative = 'not_run'; word = 'not_run' }
+    cases = [ordered]@{ rule = 'not_run'; minimal = 'not_run'; representative = 'not_run'; word = 'not_run'; odt = 'not_run' }
 }
 
 function Wait-PickerStep([string] $Stage, [scriptblock] $Check) {
@@ -108,6 +108,10 @@ function Open-PickerDocument([string] $Case, [string] $Content, [string[]] $Expe
     if ($Case -eq 'word') {
         $prefix = 'Word document'
         $path = Join-Path $env:RUNNER_TEMP 'picker.docx'
+    } elseif ($Case -eq 'odt') {
+        $prefix = 'OpenDocument Text'
+        $path = Join-Path $root 'picker.odt'
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../fixtures/odt/native/reader.odt') -Destination $path
     } else {
         $prefix = 'Markdown'
         $path = Join-Path $root "$Case.md"
@@ -189,6 +193,7 @@ Second line
 '@
     Open-PickerDocument representative $sample @('Picker sample 52C', 'Café Ω', 'sampleCode', 'Result')
     Open-PickerDocument word '' @('Field notes Ω', 'Birch')
+    Open-PickerDocument odt '' @('Chapter', 'Level two')
     $record.stage = 'complete'
 } finally {
     $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Receipt -Encoding utf8NoBOM

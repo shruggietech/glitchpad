@@ -4,11 +4,13 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 ## [Unreleased]
 
-S056 adds candidate-only OpenDocument Text reading, heading navigation, search, tables, images, notes and document facts. ODT remains planned for public activation.
+## [0.5.0] - Unreleased
+
+S056 adds read-only OpenDocument Text (ODT) viewing with search, headings, tables, images, notes, document properties and omission reports. S057 adds desktop file associations and Android document delivery for the supported OASIS subset.
 
 ### Decisions
 
-2026-12-26. Use the revision-bound native reader and a bounded Rust OpenDocument parser to produce a sanitized shared office tree. An explicit desktop file choice can exercise this candidate without registering the format. The browser check consumes the same package and parse result as the Rust tests. Keep qualification and release claims separate.
+2026-12-26. S056 parses revision-bound packages in Rust and renders the sanitized office tree without executing document content. S057 adds a bounded ODT fuzz campaign, native delivery and reader checks alongside PDF and DOCX, and v0.5.0 package and site preparation. The reviewed candidate stays unpublished until the owner authorizes promotion.
 
 ## [0.4.0] - 2026-12-26
 

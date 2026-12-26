@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "docs/glitchpad-technical-specification.md",
-  "productVersion": "0.4.0",
+  "productVersion": "0.5.0",
   "introductionRoute": "/docs",
   "compatibilityRoute": "/docs/technical-specification",
   "compatibilityRoutes": [
@@ -15,9 +15,9 @@
     }
   ],
   "documentControl": {
-    "Status": "Normative DOCX stable-activation release definition",
-    "Specification version": "0.4.0",
-    "Product version": "0.4.0",
+    "Status": "Normative ODT stable-activation release definition",
+    "Specification version": "0.5.0",
+    "Product version": "0.5.0",
     "Release class": "Installable community release",
     "Audience": "Maintainers, contributors, reviewers, release operators, and implementation agents",
     "Issued": "2026-08-30",

@@ -227,7 +227,7 @@ export async function assembleCommunityRelease({
       }
     }
   }
-  const pdfConformance = ['pdf', 'docx'].includes(
+  const pdfConformance = ['pdf', 'docx', 'odt'].includes(
     contract.release_scope?.capability,
   )
     ? await collectPdfReleaseEvidence({

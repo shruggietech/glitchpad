@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { validateOfficeEvidence } from './office-native-evidence.mjs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -129,24 +130,7 @@ export async function collectPdfReleaseEvidence({
       const result = JSON.parse(
         await readFile(join(dirname(path), 'result.json'), 'utf8'),
       );
-      const word = result.journey?.docx;
-      required(
-        word?.semantic === true &&
-          word.image === true &&
-          word.heading_focus === true &&
-          word.search_matches === 2 &&
-          word.heading_height > 0 &&
-          word.viewport_width > 0 &&
-          word.source_unchanged === true &&
-          word.fixture_sha256 ===
-            (await hashReleaseFile(
-              new URL(
-                '../../fixtures/docx/native/word-2013.docx',
-                import.meta.url,
-              ),
-            )),
-        'DOCX package/reading proof missing ' + profile,
-      );
+      validateOfficeEvidence(result.journey, 'running_instance');
       const observed = nativePdfConformanceRecord(result, profile);
       assert.deepEqual(
         record,

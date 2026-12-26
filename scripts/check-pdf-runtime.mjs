@@ -105,37 +105,59 @@ try {
       },
     },
   ).outputText;
-  const word = await browser.newPage();
-  try {
-    await word.setViewport({ width: 360, height: 680, hasTouch: true });
-    await word.evaluateOnNewDocument(nativeSeam);
-    await word.evaluateOnNewDocument(
-      installDocx,
-      Array.from(
-        await readFile(resolve(root, 'fixtures/docx/native/word-2013.docx')),
-      ),
-      false,
-      false,
+  const officeFixtures = [['docx', 'word-2013.docx', null]];
+  const odtIndex = process.argv.indexOf('--odt-fixtures');
+  if (odtIndex !== -1) {
+    const dir = process.argv[odtIndex + 1];
+    assert.deepEqual(
+      await readFile(resolve(dir, 'reader.odt')),
+      await readFile(resolve(root, 'fixtures/odt/native/reader.odt')),
+      'ODT parser output must come from the installed fixture',
     );
-    await word.evaluateOnNewDocument(
-      await readFile(resolve(root, 'scripts/pdf-reading-journey.js'), 'utf8'),
-    );
-    await word.goto('http://127.0.0.1:' + server.address().port, {
-      waitUntil: 'load',
-    });
-    await word.waitForSelector('.empty-state button');
-    await word.click('.empty-state button');
-    const proof = await word.evaluate(function () {
-      return window.runGlitchpadDocxReadingJourney();
-    });
-    assert.equal(proof.search_matches, 2);
-    await writeFile(
-      resolve(output, 'docx.json'),
-      JSON.stringify({ version, proof }, null, 2) + '\n',
-    );
-    await word.screenshot({ path: resolve(output, 'docx.png') });
-  } finally {
-    await word.close();
+    officeFixtures.push([
+      'odt',
+      'reader.odt',
+      JSON.parse(await readFile(resolve(dir, 'reader.json'), 'utf8')),
+    ]);
+  }
+  for (const [format, name, parsed] of officeFixtures) {
+    const office = await browser.newPage();
+    try {
+      await office.setViewport({ width: 360, height: 680, hasTouch: true });
+      await office.evaluateOnNewDocument(nativeSeam);
+      await office.evaluateOnNewDocument(
+        installDocx,
+        Array.from(
+          await readFile(resolve(root, 'fixtures', format, 'native', name)),
+        ),
+        false,
+        false,
+        parsed,
+      );
+      await office.evaluateOnNewDocument(
+        await readFile(resolve(root, 'scripts/pdf-reading-journey.js'), 'utf8'),
+      );
+      await office.goto('http://127.0.0.1:' + server.address().port, {
+        waitUntil: 'load',
+      });
+      await office.waitForSelector('.empty-state button');
+      await office.click('.empty-state button');
+      const proof = await office.evaluate(function (kind) {
+        return window.runGlitchpadOfficeReadingJourney(kind);
+      }, format);
+      assert.equal(proof.search_matches, 2);
+      if (format === 'odt') {
+        assert.equal(proof.note_return, true);
+        assert.equal(proof.metadata, true);
+      }
+      await writeFile(
+        resolve(output, format + '.json'),
+        JSON.stringify({ version, proof }, null, 2) + '\n',
+      );
+      await office.screenshot({ path: resolve(output, format + '.png') });
+    } finally {
+      await office.close();
+    }
   }
   await page.evaluateOnNewDocument(nativeSeam);
   await page.evaluateOnNewDocument(function (encoded) {

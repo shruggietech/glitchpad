@@ -175,7 +175,7 @@ const original = await readFile(fixture);
 await copyFile(fixture, join(probe, 's049-compatibility.pdf'));
 await copyFile(fixture, join(probe, 'warm-delivery.pdf'));
 const wordName = 'word-2013.docx';
-const wordOriginal = await readFile(resolve('fixtures/docx', wordName));
+const wordOriginal = await readFile(resolve('fixtures/docx/native', wordName));
 await writeFile(join(probe, wordName), wordOriginal);
 const deliveries = new Map();
 await writeFile(join(probe, 'enabled.marker'), 'enabled\n');

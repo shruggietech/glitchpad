@@ -140,7 +140,10 @@ export async function collectPdfReleaseEvidence({
           word.source_unchanged === true &&
           word.fixture_sha256 ===
             (await hashReleaseFile(
-              new URL('../../fixtures/docx/word-2013.docx', import.meta.url),
+              new URL(
+                '../../fixtures/docx/native/word-2013.docx',
+                import.meta.url,
+              ),
             )),
         'DOCX package/reading proof missing ' + profile,
       );

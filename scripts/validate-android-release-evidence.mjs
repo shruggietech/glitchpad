@@ -158,7 +158,10 @@ export function validateReleaseRow(row, expected) {
         word.fixture_sha256 ===
           digest(
             readFileSync(
-              new URL('../fixtures/docx/word-2013.docx', import.meta.url),
+              new URL(
+                '../fixtures/docx/native/word-2013.docx',
+                import.meta.url,
+              ),
             ),
           ),
       'DOCX delivery or semantic proof missing',

@@ -22,6 +22,9 @@ def verify_instrumentation_notices(apk: Path) -> None:
             source = NOTICE_ROOT.parents[2] / "fixtures/pdf" / name
             if archive.read("assets/" + name) != source.read_bytes():
                 raise ValueError("Embedded PDF test-font license differs: " + name)
+        word = NOTICE_ROOT.parents[2] / "fixtures/docx/native/word-2013.docx"
+        if archive.read("assets/word-2013.docx") != word.read_bytes():
+            raise ValueError("The DOCX instrumentation fixture differs from source.")
         journey_source = NOTICE_ROOT.parents[2] / "scripts/pdf-reading-journey.js"
         if archive.read("assets/pdf-reading-journey.js") != journey_source.read_bytes():
             raise ValueError("The packaged PDF reading journey differs from its exact source.")

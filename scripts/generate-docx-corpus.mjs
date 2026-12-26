@@ -10,7 +10,7 @@ import {
 } from '../apps/glitchpad/src/test/docx-fixture.ts';
 const root = new URL('../fixtures/docx/', import.meta.url);
 const generate = process.argv.includes('--write');
-if (generate) await mkdir(root, { recursive: true });
+if (generate) await mkdir(new URL('native/', root), { recursive: true });
 async function verify(name, bytes) {
   const path = new URL(name, root);
   if (generate) await writeFile(path, bytes);
@@ -54,7 +54,7 @@ for (const [mode, year] of [
     extra + '</w:body>',
   );
   const bytes = pack(parts, mode === 12 ? 0 : 6);
-  const name = 'word-' + year + '.docx';
+  const name = (mode === 15 ? 'native/' : '') + 'word-' + year + '.docx';
   files.push({
     name,
     mode,

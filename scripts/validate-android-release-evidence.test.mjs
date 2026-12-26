@@ -43,7 +43,9 @@ const pdfFixtureSha = sha(
   ),
 );
 const wordSha = sha(
-  await readFile(new URL('../fixtures/docx/word-2013.docx', import.meta.url)),
+  await readFile(
+    new URL('../fixtures/docx/native/word-2013.docx', import.meta.url),
+  ),
 );
 const printedPdf = Buffer.from(
   '%PDF-1.7\n' + 'fixture '.repeat(30) + '\n%%EOF\n',

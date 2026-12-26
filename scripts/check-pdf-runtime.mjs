@@ -111,7 +111,9 @@ try {
     await word.evaluateOnNewDocument(nativeSeam);
     await word.evaluateOnNewDocument(
       installDocx,
-      Array.from(await readFile(resolve(root, 'fixtures/docx/word-2013.docx'))),
+      Array.from(
+        await readFile(resolve(root, 'fixtures/docx/native/word-2013.docx')),
+      ),
       false,
       false,
     );

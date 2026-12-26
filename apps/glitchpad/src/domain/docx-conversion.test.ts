@@ -79,6 +79,7 @@ describe('office contract v1', () => {
     });
     const html = renderToStaticMarkup(
       createElement(DocxArticle, {
+        prefix: 'word-',
         doc: { tree, report, images: [], dispose: () => undefined },
         navigate: () => undefined,
       }),

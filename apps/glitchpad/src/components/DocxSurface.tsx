@@ -14,14 +14,17 @@ import type { MarkdownExternalLinkGateway } from '../domain/markdown-gateway';
 import { writeClipboardText } from '../domain/clipboard-gateway';
 import { classifyMarkdownTarget } from '../domain/markdown-url';
 import type { OfficeFailure } from '../domain/docx-contract';
-import { officeFailureReason, openDocx, type OpenOfficeDocument } from '../domain/docx-source';
+import {
+  officeFailureReason,
+  openOffice,
+  type OpenOfficeDocument,
+} from '../domain/docx-source';
 import { useDocumentVisibility } from '../domain/use-document-visibility';
 import { officeMetadata } from '../domain/docx-metadata';
 import { DocxArticle, findOfficeText, jump } from './DocxArticle';
 import './DocxSurface.css';
 
-const failures: Record<OfficeFailure, string> = {
-  invalid: 'This file could not be read as a Word document.',
+const failures: Record<Exclude<OfficeFailure, 'invalid'>, string> = {
   blocked: 'The package contains a blocked resource or relationship.',
   encrypted: 'Encrypted documents are unsupported.',
   limit: 'The document exceeds a reading limit.',
@@ -40,6 +43,8 @@ interface Props {
 export const DocxSurface = forwardRef<TextEditorHandle, Props>(
   function DocxSurface(props, ref) {
     const { session } = props;
+    const label = session.renderer.label;
+    const prefix = session.renderer.id === 'odt' ? 'odt-' : 'word-';
     const latest = useRef(props);
     latest.current = props;
     const root = useRef<HTMLElement>(null);
@@ -77,7 +82,7 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
         setError('unavailable');
         return;
       }
-      void openDocx(current, controller.signal)
+      void openOffice(current, controller.signal)
         .then((result) => {
           if (controller.signal.aborted) {
             result.dispose();
@@ -209,7 +214,7 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
       (target: string) => {
         const candidate = classifyMarkdownTarget(target);
         if (candidate.kind === 'fragment') {
-          const dest = document.getElementById('word-' + target.slice(1));
+          const dest = document.getElementById(prefix + target.slice(1));
           if (dest && article.current?.contains(dest)) {
             setPanel(null);
             jump(dest);
@@ -222,24 +227,36 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
           show('link');
         }
       },
-      [show],
+      [show, prefix],
     );
     if (!visible) return null;
     if (error)
       return (
         <div className="document-render-failure">
           <div role="alert">
-            <h2>Word document unavailable</h2>
-            <p>{failures[error]}</p>
+            <h2>{label} unavailable</h2>
+            <p>
+              {error === 'invalid'
+                ? 'Unable to read this file as ' + label + '.'
+                : failures[error]}
+            </p>
           </div>
           {available && (
             <Button onClick={() => retry(attempt + 1)}>Try again</Button>
           )}
         </div>
       );
-    if (!doc) return <p role="status">Opening Word document…</p>;
+    if (!doc) return <p role="status">Opening {label}…</p>;
     return (
-      <section ref={root} className="docx-reader" aria-label="Word reader">
+      <section
+        ref={root}
+        className="docx-reader"
+        aria-label={
+          session.renderer.id === 'odt'
+            ? 'OpenDocument Text reader'
+            : 'Word reader'
+        }
+      >
         <div className="docx-bar">
           <Button
             variant="secondary"
@@ -360,7 +377,7 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
           className="docx-page"
           aria-label={session.source.display_name}
         >
-          <DocxArticle doc={doc} navigate={navigate} />
+          <DocxArticle prefix={prefix} doc={doc} navigate={navigate} />
         </article>
       </section>
     );

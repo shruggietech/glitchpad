@@ -407,6 +407,37 @@ fn failed_family_state(
         })
 }
 
+/// The same lease and cancellation permit guard package parsing and picture decoding.
+#[tauri::command]
+pub(crate) async fn parse_odt_source(
+    app: tauri::AppHandle,
+    source_id: SourceId,
+    expected_revision: ExternalRevision,
+    request_id: String,
+) -> Result<serde_json::Value, glitchpad_core::odt::Failure> {
+    use glitchpad_core::odt::{Failure, parse};
+    let permit = app
+        .state::<ImageRenderHost>()
+        .begin(&source_id, &request_id)
+        .map_err(|_| Failure::Unavailable)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = read_bytes(&app, &source_id, &expected_revision, &permit.cancel, false)
+            .map_err(|_| Failure::Unavailable)?;
+        let result = parse(&bytes, cfg!(target_os = "android"), &permit.cancel)?;
+        if permit.cancel.load(Ordering::Acquire) {
+            return Err(Failure::Unavailable);
+        }
+        if !current_revision(&app, &source_id, &expected_revision)
+            .map_err(|_| Failure::Unavailable)?
+        {
+            return Err(Failure::Changed);
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|_| Failure::Unavailable)?
+}
+
 /// Decode one embedded raster through the same admission and cancellation owner
 /// as a standalone image. No path, URI, or external relationship is accepted.
 #[tauri::command]

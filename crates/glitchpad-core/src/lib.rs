@@ -7,6 +7,7 @@ pub mod image_family;
 pub mod image_metadata;
 pub mod images;
 pub mod metadata;
+pub mod odt;
 pub mod performance;
 pub mod persistence;
 pub mod recovery;

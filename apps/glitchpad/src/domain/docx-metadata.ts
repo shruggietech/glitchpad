@@ -6,10 +6,11 @@ export function officeMetadata(
   session: ShellSession,
   report: OfficeReport,
 ): MetadataContribution {
+  const prefix = session.renderer.id === 'odt' ? 'odt.' : 'docx.';
   const facts: MetadataObservation[] = [];
   const text = (key: string, value: string) =>
     facts.push({
-      key: 'docx.' + key,
+      key: prefix + key,
       availability: 'available',
       value: {
         kind: 'text',
@@ -19,7 +20,18 @@ export function officeMetadata(
       },
     });
   text('format', report.version);
-  text('parser', 'Mammoth 1.13.1 · Office contract 1');
+  text(
+    'parser',
+    prefix === 'odt.'
+      ? 'OpenDocument subset 1 · Office contract 1'
+      : 'Mammoth 1.13.1 · Office contract 1',
+  );
+  if (prefix === 'odt.')
+    facts.push({
+      key: 'odt.styles',
+      availability: 'available',
+      value: { kind: 'integer', value: String(report.styles) },
+    });
   for (const key of [
     'parts',
     'relationships',
@@ -30,13 +42,13 @@ export function officeMetadata(
     'omitted',
   ] as const)
     facts.push({
-      key: 'docx.' + key,
+      key: prefix + key,
       availability: 'available',
       value: { kind: 'integer', value: String(report[key]) },
     });
   for (const key of ['comments', 'changes'] as const)
     facts.push({
-      key: 'docx.' + key,
+      key: prefix + key,
       availability: 'available',
       value: { kind: 'boolean', value: report[key] },
     });

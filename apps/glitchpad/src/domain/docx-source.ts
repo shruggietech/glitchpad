@@ -1,3 +1,5 @@
+import { officeFormat } from './office-format';
+import { acquireOdt } from './odt-source';
 import { invoke } from '@tauri-apps/api/core';
 import DocxWorker from './docx-worker.ts?worker';
 import {
@@ -35,25 +37,22 @@ export function officeFailureReason(error: unknown): OfficeFailure {
   return 'invalid';
 }
 
-export const isWordSource = (source: SourceDescriptor) =>
-  /\.docx$/iu.test(source.display_name) ||
-  source.claimed_media_type ===
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-
-export function createDocxSession(
+export function createOfficeSession(
   source: SourceDescriptor,
   sourceId: string,
   revision: ExternalRevision,
   prefix: string,
 ): ShellSession {
+  const format = officeFormat(source);
+  requireOffice(format !== undefined);
   return {
     id: prefix + '-' + sourceId,
     source,
     source_id: sourceId,
     external_revision: revision,
     renderer: {
-      id: 'docx',
-      label: 'Word document',
+      id: format,
+      label: format === 'odt' ? 'OpenDocument Text' : 'Word document',
       capabilities: {
         ...noRendererCapabilities(),
         view: true,
@@ -148,12 +147,11 @@ async function renderPicture(
   }
 }
 
-export async function openDocx(
+async function acquireDocx(
   session: ShellSession,
   signal: AbortSignal,
-): Promise<OpenOfficeDocument> {
+): Promise<OfficeDocument> {
   const max = OFFICE_LIMITS.input;
-  requireOffice((session.source.byte_length ?? 0) <= max, 'limit');
   const lease = await createDocumentSourceLease(session, undefined, undefined, {
     signal,
     onProgress: (n) => requireOffice(n <= max, 'limit'),
@@ -177,18 +175,30 @@ export async function openDocx(
     await lease.close();
   }
   requireOffice(!signal.aborted, 'unavailable');
-  const { tree, media, report } = await convertInWorker(
-    snapshot,
-    lease.platform,
-    signal,
+  return convertInWorker(snapshot, lease.platform, signal);
+}
+
+export async function openOffice(
+  session: ShellSession,
+  signal: AbortSignal,
+): Promise<OpenOfficeDocument> {
+  requireOffice(!signal.aborted, 'unavailable');
+  requireOffice(
+    (session.source.byte_length ?? 0) <= OFFICE_LIMITS.input,
+    'limit',
   );
+  const { tree, media, report } =
+    session.renderer.id === 'odt'
+      ? await acquireOdt(session, signal)
+      : await acquireDocx(session, signal);
+  const android = session.source.kind === 'document_uri';
   const images: (string | null)[] = [];
   const dispose = () => {
     for (const url of images) if (url) URL.revokeObjectURL(url);
     images.length = 0;
   };
   try {
-    let remaining = (lease.platform === 'android' ? 32 : 64) * MiB;
+    let remaining = (android ? 32 : 64) * MiB;
     for (const bytes of media) {
       requireOffice(!signal.aborted, 'unavailable');
       try {
@@ -210,9 +220,7 @@ export async function openDocx(
     }
     requireOffice(!signal.aborted, 'unavailable');
     const result = await invoke<RevalidationResult>(
-      lease.platform === 'android'
-        ? 'revalidate_android_source'
-        : 'revalidate_source',
+      android ? 'revalidate_android_source' : 'revalidate_source',
       { sourceId: session.source_id, expected: session.external_revision },
     );
     requireOffice(

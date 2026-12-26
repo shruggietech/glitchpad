@@ -4,9 +4,9 @@ import { materializeAndroidSource } from './android-restoration-gateway';
 import { noSourceCapabilities, type SourceDescriptor } from './contracts';
 import {
   convertInWorker,
-  createDocxSession,
+  createOfficeSession,
   officeFailureReason,
-  openDocx,
+  openOffice,
 } from './docx-source';
 import { PdfFailure } from './pdf-contract';
 import { createDocumentSourceLease } from './pdf-source-gateway';
@@ -47,7 +47,7 @@ const revision = {
   change_token: 'one',
 };
 const source = { descriptor, source_id: 'word', external_revision: revision };
-const session = createDocxSession(descriptor, 'word', revision, 'desktop');
+const session = createOfficeSession(descriptor, 'word', revision, 'desktop');
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Word document delivery and resource ownership', () => {
@@ -109,7 +109,7 @@ describe('Word document delivery and resource ownership', () => {
       }),
     );
     try {
-      const failure = await openDocx(
+      const failure = await openOffice(
         session,
         new AbortController().signal,
       ).catch(officeFailureReason);
@@ -120,7 +120,7 @@ describe('Word document delivery and resource ownership', () => {
   });
   it('refuses excessive source size before reading', async () => {
     await expect(
-      openDocx(
+      openOffice(
         { ...session, source: { ...descriptor, byte_length: 134217729 } },
         new AbortController().signal,
       ),

@@ -1,3 +1,4 @@
+import { isOfficeRenderer } from './domain/office-format';
 import { AppFrameHostBridge } from './components/AppFrameHostBridge';
 import { useNativeViewport } from './components/use-native-viewport';
 import { createDesktopSaveOperationId } from './domain/desktop-delivery-gateway';
@@ -794,13 +795,13 @@ export function App({
   useEffect(() => setInspectorExpanded(false), [state.activeId]);
 
   const suspendedReader =
-    !useDocumentVisibility() && activeSession?.renderer.id === 'docx';
+    !useDocumentVisibility() && isOfficeRenderer(activeSession?.renderer.id);
   useEffect(() => {
     if (
       suspendedReader ||
       (!inspectorOpen &&
         !activeSession?.image_document &&
-        activeSession?.renderer.id !== 'docx') ||
+        !isOfficeRenderer(activeSession?.renderer.id)) ||
       !activeSession?.source_id ||
       !selectedMetadataGateway
     ) {

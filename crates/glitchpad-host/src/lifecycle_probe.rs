@@ -238,13 +238,10 @@ pub fn consume_desktop_markdown_failure_probe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temporary_root() -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock must follow the Unix epoch")
-            .as_nanos();
+        // Parallel hosted tests can observe the same clock tick.
+        let nonce = uuid::Uuid::new_v4();
         std::env::temp_dir().join(format!("glitchpad-lifecycle-probe-{nonce}"))
     }
 

@@ -21,6 +21,36 @@ function installDocx(bytes, omitImage) {
     modified_unix_nanos: null,
   };
   window.officeLinks = [];
+  // Trigger the WebView visibility events deterministically, including a
+  // suspension just after ownership of the source moves to the worker.
+  window.setReaderVisibility = (value) => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value,
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  window.readerTerminated = false;
+  if (!omitImage) {
+    const NativeWorker = window.Worker;
+    let first = true;
+    window.Worker = class extends NativeWorker {
+      constructor(url, options) {
+        super(url, options);
+        if (!first || !String(url).includes('docx-worker-')) return;
+        first = false;
+        const post = this.postMessage.bind(this);
+        this.postMessage = (...args) => {
+          post(...args);
+          queueMicrotask(() => window.setReaderVisibility('hidden'));
+        };
+        this.terminate = () => {
+          window.readerTerminated = true;
+          super.terminate();
+        };
+      }
+    };
+  }
   host.invoke = async (command, args) => {
     switch (command) {
       case 'plugin:event|listen':
@@ -130,6 +160,11 @@ export async function checkDocxReader(browser, origin, axePath, output) {
       const activate = (selector) =>
         touch ? page.tap(selector) : page.click(selector);
       await activate('.empty-state button');
+      if (!touch) {
+        await page.waitForFunction(() => window.readerTerminated);
+        assert.equal(await page.$('.docx-page'), null);
+        await page.evaluate(() => window.setReaderVisibility('visible'));
+      }
       await page.waitForSelector('.docx-page h1,.document-render-failure');
       assert.equal(
         await page.evaluate(
@@ -137,6 +172,31 @@ export async function checkDocxReader(browser, origin, axePath, output) {
         ),
         undefined,
       );
+      if (!touch) {
+        const previous = await page.$eval('.docx-page img', (img) => img.src);
+        await page.evaluate(() => window.setReaderVisibility('hidden'));
+        await page.waitForSelector('.docx-page', { hidden: true });
+        assert.equal(
+          await page.evaluate(async (url) => {
+            try {
+              await fetch(url);
+              return true;
+            } catch {
+              return false;
+            }
+          }, previous),
+          false,
+        );
+        await page.evaluate(() => window.setReaderVisibility('visible'));
+        await page.waitForFunction(
+          (url) => {
+            const img = document.querySelector('.docx-page img');
+            return img?.naturalWidth && img.src !== url;
+          },
+          {},
+          previous,
+        );
+      }
       await page.addScriptTag({ path: axePath });
       const proof = await page.evaluate(async () => {
         const article = document.querySelector('.docx-page');
@@ -178,6 +238,13 @@ export async function checkDocxReader(browser, origin, axePath, output) {
       await accessible('table', 'Trees');
       await page.focus('.docx-table');
       await page.keyboard.press('ArrowRight');
+      assert.deepEqual(
+        await page.$eval('.docx-table', (element) => {
+          const style = getComputedStyle(element);
+          return [style.outlineWidth, style.outlineOffset];
+        }),
+        ['2px', '2px'],
+      );
       for (const [selector, id] of [
         ['a[role=link]', 'chapter'],
         ['sup a', 'footnote-1'],

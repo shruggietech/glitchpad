@@ -78,6 +78,7 @@ import {
   type MarkdownExternalLinkGateway,
   type MarkdownLocalAssetGateway,
 } from './domain/markdown-gateway';
+import { useDocumentVisibility } from './domain/use-document-visibility';
 import { useRecovery } from './domain/use-recovery';
 import {
   browserClipboardGateway,
@@ -792,8 +793,11 @@ export function App({
   useEffect(() => setCommandStatus(''), [state.activeId]);
   useEffect(() => setInspectorExpanded(false), [state.activeId]);
 
+  const suspendedReader =
+    !useDocumentVisibility() && activeSession?.renderer.id === 'docx';
   useEffect(() => {
     if (
+      suspendedReader ||
       (!inspectorOpen &&
         !activeSession?.image_document &&
         activeSession?.renderer.id !== 'docx') ||
@@ -850,6 +854,7 @@ export function App({
     activeSession?.revision,
     activeSession?.source_id,
     inspectorOpen,
+    suspendedReader,
     selectedMetadataGateway,
   ]);
 

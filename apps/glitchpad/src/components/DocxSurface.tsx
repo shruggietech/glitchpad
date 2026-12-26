@@ -15,6 +15,7 @@ import { writeClipboardText } from '../domain/clipboard-gateway';
 import { classifyMarkdownTarget } from '../domain/markdown-url';
 import { OfficeError, type OfficeFailure } from '../domain/docx-contract';
 import { openDocx, type OpenOfficeDocument } from '../domain/docx-source';
+import { useDocumentVisibility } from '../domain/use-document-visibility';
 import { officeMetadata } from '../domain/docx-metadata';
 import { DocxArticle, findOfficeText, jump } from './DocxArticle';
 import './DocxSurface.css';
@@ -57,6 +58,7 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
     const cursor = useRef(-1);
     const opener = useRef<HTMLElement | null>(null);
     const [attempt, retry] = useState(0);
+    const visible = useDocumentVisibility();
     const available = (session.source_state ?? 'available') === 'available';
     useEffect(() => {
       const controller = new AbortController();
@@ -67,6 +69,10 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
       setPanel(null);
       setMessage('');
       setHeadings([]);
+      cursor.current = -1;
+      setStatus('');
+      opener.current = null;
+      if (!visible) return;
       if (!available) {
         setError('unavailable');
         return;
@@ -92,7 +98,7 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
         owned?.dispose();
         matches.current = [];
       };
-    }, [session.id, session.revision, attempt, available]);
+    }, [session.id, session.revision, attempt, available, visible]);
     useEffect(() => {
       if (doc && article.current)
         setHeadings(
@@ -219,6 +225,7 @@ export const DocxSurface = forwardRef<TextEditorHandle, Props>(
       },
       [show],
     );
+    if (!visible) return null;
     if (error)
       return (
         <div className="document-render-failure">

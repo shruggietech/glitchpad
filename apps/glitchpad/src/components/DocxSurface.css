@@ -92,6 +92,6 @@
   margin: 0;
 }
 .docx-reader :focus-visible {
-  outline: 2px solid var(--gl-focus);
-  outline-offset: -2px;
+  outline: var(--bb-focus-width) solid var(--bb-focus-ring);
+  outline-offset: var(--bb-focus-offset);
 }

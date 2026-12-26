@@ -1,0 +1,55 @@
+export const allowedTags = [
+  'a',
+  'blockquote',
+  'br',
+  'code',
+  'del',
+  'em',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'hr',
+  'img',
+  'input',
+  'li',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'strong',
+  'sup',
+  'table',
+  'tbody',
+  'td',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+] as const;
+
+export const sanitationSchema = {
+  // Raw HTML is already inert, so only remark-rehype can author IDs here. Its
+  // footnote IDs already carry the user-content prefix and must remain aligned
+  // with their generated back-reference fragments.
+  clobberPrefix: '',
+  tagNames: [...allowedTags],
+  attributes: {
+    '*': ['className', 'id'],
+    a: [
+      'ariaDescribedBy',
+      'dataFootnoteRef',
+      'dataFootnoteBackref',
+      'dataMarkdownTarget',
+    ],
+    img: ['alt', 'title', 'dataMarkdownTarget'],
+    input: ['type', 'checked', 'disabled'],
+    li: ['className'],
+    ol: ['start'],
+    section: ['dataFootnotes', 'className'],
+    td: ['align'],
+    th: ['align'],
+  },
+};

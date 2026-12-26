@@ -78,6 +78,7 @@ import {
   type MarkdownExternalLinkGateway,
   type MarkdownLocalAssetGateway,
 } from './domain/markdown-gateway';
+import { useDocumentVisibility } from './domain/use-document-visibility';
 import { useRecovery } from './domain/use-recovery';
 import {
   browserClipboardGateway,
@@ -792,9 +793,14 @@ export function App({
   useEffect(() => setCommandStatus(''), [state.activeId]);
   useEffect(() => setInspectorExpanded(false), [state.activeId]);
 
+  const suspendedReader =
+    !useDocumentVisibility() && activeSession?.renderer.id === 'docx';
   useEffect(() => {
     if (
-      (!inspectorOpen && !activeSession?.image_document) ||
+      suspendedReader ||
+      (!inspectorOpen &&
+        !activeSession?.image_document &&
+        activeSession?.renderer.id !== 'docx') ||
       !activeSession?.source_id ||
       !selectedMetadataGateway
     ) {
@@ -848,6 +854,7 @@ export function App({
     activeSession?.revision,
     activeSession?.source_id,
     inspectorOpen,
+    suspendedReader,
     selectedMetadataGateway,
   ]);
 
@@ -1749,7 +1756,9 @@ export function App({
               localAssetGateway={localAssetGateway}
               onOpenMetadata={openMetadata}
               onMetadataContribution={publishMetadata}
-              onPdfChange={(id, expectedRevision, pdf) => dispatch({ type: 'update_pdf', id, expectedRevision, pdf })}
+              onPdfChange={(id, expectedRevision, pdf) =>
+                dispatch({ type: 'update_pdf', id, expectedRevision, pdf })
+              }
               onImageChange={(id, expectedRevision, image) =>
                 dispatch({ type: 'update_image', id, expectedRevision, image })
               }

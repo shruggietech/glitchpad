@@ -25,7 +25,20 @@ export default defineConfig({
   worker: {
     // Vite supplies module workers in dev and classic bundled workers in production.
     format: 'iife',
-    plugins: () => [pdfWorkerCompatibility()],
+    plugins: () => [
+      pdfWorkerCompatibility(),
+      {
+        name: 'glitchpad-docx-xml-literals',
+        // XML character ranges and decoder fallback strings legitimately use
+        // U+FFFD. Keep the escape in generated JS for strict encoding checks.
+        generateBundle(_options, bundle) {
+          for (const chunk of Object.values(bundle)) {
+            if (chunk.type === 'chunk' && chunk.fileName.includes('docx-worker-'))
+              chunk.code = chunk.code.replaceAll('\uFFFD', '\\uFFFD');
+          }
+        },
+      },
+    ],
   },
   clearScreen: false,
   server: {

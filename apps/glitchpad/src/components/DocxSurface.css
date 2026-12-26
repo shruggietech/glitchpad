@@ -1,0 +1,97 @@
+.docx-reader {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--gl-fg);
+  --bb-focus-ring: var(--gl-focus);
+  --bb-surface-card: var(--gl-bg);
+  --bb-text-primary: var(--gl-fg);
+}
+
+.docx-bar,
+.docx-task,
+.docx-task form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bb-spacing-control-block);
+  align-items: center;
+  min-width: 0;
+}
+
+.docx-bar,
+.docx-task {
+  padding: var(--bb-spacing-control-block) var(--bb-spacing-control-inline);
+  background: var(--gl-panel);
+  border-bottom: 1px solid var(--gl-border);
+  overflow-wrap: anywhere;
+}
+
+.docx-reader button,
+.docx-reader input,
+.docx-reader select {
+  min-height: 2.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.docx-task form {
+  flex: 1 1 18rem;
+}
+.docx-task input {
+  flex: 1 1 10rem;
+}
+.docx-task {
+  overflow: auto;
+  max-height: 55%;
+}
+.docx-reader button,
+.docx-page a[role='link'] {
+  cursor: pointer;
+}
+.docx-page {
+  flex: 1;
+  min-height: 6rem;
+  overflow: auto;
+  padding: 0.75rem max(1rem, (100% - 75ch) / 2) 4rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.docx-page h1,
+.docx-page h2,
+.docx-page h3 {
+  line-height: 1.25;
+}
+.docx-page a[role='link'] {
+  color: var(--gl-focus);
+  text-decoration: underline;
+}
+.docx-page img {
+  max-width: 100%;
+  height: auto;
+}
+.docx-page pre,
+.docx-table {
+  max-width: 100%;
+  overflow: auto;
+}
+.docx-page table {
+  border-collapse: collapse;
+}
+.docx-page :is(th, td) {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--gl-border);
+}
+.docx-page th {
+  background: var(--gl-panel);
+  text-align: start;
+}
+.docx-page :is(th, td) p {
+  margin: 0;
+}
+.docx-reader :focus-visible {
+  outline: var(--bb-focus-width) solid var(--bb-focus-ring);
+  outline-offset: var(--bb-focus-offset);
+}

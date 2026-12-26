@@ -20,7 +20,7 @@ const MAX_DELIVERY_DRAIN: usize = 64;
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "svg", "ico",
 ];
-// Governed OS associations and explicit native acquisition share one inventory.
+// Stable OS associations. Candidate readers may accept explicit acquisition separately.
 const GOVERNED_EXTENSIONS: &[&str] = &[
     "cjs", "css", "htm", "html", "js", "json", "jsonc", "jsx", "markdown", "md", "mermaid", "mjs",
     "mmd", "py", "rs", "toml", "ts", "tsx", "txt", "yaml", "yml", "png", "jpg", "jpeg", "webp",
@@ -240,6 +240,9 @@ impl DesktopDeliveryQueue {
 
 fn openable_extension(path: &Path) -> bool {
     governed_extension(path)
+        || path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"))
 }
 
 fn governed_extension(path: &Path) -> bool {
@@ -292,6 +295,7 @@ pub(crate) async fn choose_desktop_sources(
             .dialog()
             .file()
             .add_filter("PDF", &["pdf"])
+            .add_filter("Word document", &["docx"])
             .add_filter("Images", IMAGE_EXTENSIONS)
             .add_filter("Markdown", &["md", "markdown"])
             .add_filter("Mermaid", &["mmd", "mermaid"])
@@ -577,6 +581,20 @@ mod tests {
         assert_eq!(
             queue.drain(1).expect("second drain")[0].status,
             DesktopDeliveryStatus::Opened
+        );
+    }
+
+    #[test]
+    fn explicit_docx_delivery_does_not_register_a_stable_association() {
+        let (_root, path) = fixture("chapter.DOCX");
+        assert!(!super::governed_extension(&path));
+        let queue = DesktopDeliveryQueue::new();
+        let host = DesktopSourceHost::new();
+        assert_eq!(
+            queue
+                .enqueue_paths(&host, DesktopDeliveryKind::Dialog, [path])
+                .expect("enqueue"),
+            1
         );
     }
 

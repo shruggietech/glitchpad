@@ -65,7 +65,8 @@ export function createPdfSession(
     pdf_document: initialPdfState(id),
   };
 }
-export async function createPdfSourceLease(
+export { createDocumentSourceLease as createPdfSourceLease };
+export async function createDocumentSourceLease(
   session: ShellSession,
   call: NativeInvoke = invoke,
   rangeGateway?: LargeTextGateway,

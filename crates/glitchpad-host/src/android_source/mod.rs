@@ -1194,7 +1194,7 @@ impl AndroidSourceHost {
         };
         let mut refreshed = summary_from_delivery(&observed)?;
         refreshed.source_id = source_id.clone();
-        let current = refreshed.external_revision.clone();
+        let current = revision_for_reader(source_id, expected, &refreshed.external_revision);
         if let Some(active) = self.lock_registry()?.sources.get_mut(source_id) {
             active.summary = refreshed;
         }
@@ -1537,6 +1537,21 @@ fn android_metadata_change_token(delivery: &BridgeDelivery) -> String {
         media_type.len(),
         media_type,
     )
+}
+
+// Metadata refreshes expose an opaque revision. Recompute it from the
+// provider observation without replacing the registry's native identity.
+#[cfg(any(target_os = "android", test))]
+fn revision_for_reader(
+    source_id: &SourceId,
+    expected: &ExternalRevision,
+    current: &ExternalRevision,
+) -> ExternalRevision {
+    if expected.identity.scope == "android_source" && expected.identity.token == source_id.0 {
+        path_free_external_revision(source_id, current)
+    } else {
+        current.clone()
+    }
 }
 
 fn path_free_external_revision(
@@ -1891,6 +1906,19 @@ mod tests {
             persisted_write: false,
             seekable: false,
         }
+    }
+
+    #[test]
+    fn reader_compares_provider_refresh_in_the_original_revision_form() {
+        let source = summary_from_delivery(&delivery("docx", "strong")).unwrap();
+        let id = &source.source_id;
+        let raw = &source.external_revision;
+        let expected = path_free_external_revision(id, raw);
+        assert_eq!(revision_for_reader(id, raw, raw), *raw);
+        assert_eq!(revision_for_reader(id, &expected, raw), expected);
+        let mut changed = raw.clone();
+        changed.byte_length = Some(42);
+        assert_ne!(revision_for_reader(id, &expected, &changed), expected);
     }
 
     #[test]

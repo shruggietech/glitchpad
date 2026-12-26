@@ -1,3 +1,4 @@
+import { isWordSource, createDocxSession } from './docx-source';
 import { invoke } from '@tauri-apps/api/core';
 
 import {
@@ -28,6 +29,7 @@ const RESTORABLE_RENDERERS = new Set([
   'text',
   'image',
   'pdf',
+  'docx',
 ]);
 
 interface RangeReadResult {
@@ -174,8 +176,23 @@ export const materializeAndroidSource = async (
       idPrefix,
     );
   if (await identifyPdfSource(call, source.source_id, source.external_revision))
-    return createPdfSession(source.descriptor, source.source_id, source.external_revision, idPrefix);
-  if (rendererId === 'pdf') throw new Error('The restored source is no longer a PDF');
+    return createPdfSession(
+      source.descriptor,
+      source.source_id,
+      source.external_revision,
+      idPrefix,
+    );
+  if (isWordSource(source.descriptor))
+    return createDocxSession(
+      source.descriptor,
+      source.source_id,
+      source.external_revision,
+      idPrefix,
+    );
+  if (rendererId === 'docx')
+    throw new Error('The restored source is no longer a Word document');
+  if (rendererId === 'pdf')
+    throw new Error('The restored source is no longer a PDF');
   if (rendererId === 'image')
     throw new Error('The restored source is no longer a supported image');
   const { text, sourceBytes, encoding } = await readBoundedText(call, source);

@@ -102,6 +102,10 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/test-startup-diagnostics.ps1
 
+      - name: Prepare the original Word picker fixture
+        run: |
+          node --input-type=module -e "import { pack } from './apps/glitchpad/src/test/docx-fixture.ts'; import { writeFileSync } from 'node:fs'; import { join } from 'node:path'; writeFileSync(join(process.env.RUNNER_TEMP, 'picker.docx'), pack());"
+
       - name: Exercise installed and portable lifecycles
         shell: pwsh
         run: |

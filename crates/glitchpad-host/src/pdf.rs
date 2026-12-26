@@ -7,6 +7,7 @@ pub const WORKER_CSP: &str = "default-src 'none'; connect-src 'none'; script-src
 pub fn is_pdf_worker_path(path: &str) -> bool {
     let Some(name) = path
         .strip_prefix("/assets/pdf-worker-")
+        .or_else(|| path.strip_prefix("/assets/docx-worker-"))
         .and_then(|p| p.strip_suffix(".js"))
     else {
         return false;
@@ -45,6 +46,7 @@ mod tests {
     #[test]
     fn policy_targets_only_the_reviewed_emitted_worker_shape() {
         assert!(is_pdf_worker_path("/assets/pdf-worker-ABC_def-1.js"));
+        assert!(is_pdf_worker_path("/assets/docx-worker-ABC_def-1.js"));
         for path in [
             "/assets/main.js",
             "/assets/pdf-worker-.js",

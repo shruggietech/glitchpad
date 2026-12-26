@@ -936,7 +936,14 @@ impl DesktopSourceHost {
 
         match observe_revision(&record.path) {
             Ok((identity, current)) => {
-                let status = if &current == expected {
+                // Metadata clients own an opaque revision. Compare and reply in
+                // their representation, but keep native facts for range reads.
+                let observed = if expected.identity.scope == "desktop_source" {
+                    path_free_external_revision(source_id, &current)
+                } else {
+                    current.clone()
+                };
+                let status = if &observed == expected {
                     RevalidationStatus::Match
                 } else {
                     RevalidationStatus::Changed
@@ -958,7 +965,7 @@ impl DesktopSourceHost {
                 Ok(RevalidationResult {
                     source_id: source_id.clone(),
                     expected: expected.clone(),
-                    current: Some(current),
+                    current: Some(observed),
                     status,
                 })
             }
@@ -1990,6 +1997,34 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.directory);
         }
+    }
+
+    #[test]
+    fn inspector_revision_revalidates_reads_and_detects_real_changes() {
+        let file = TemporarySource::new(b"document");
+        let host = DesktopSourceHost::new();
+        let source = host.acquire(DesktopDelivery::dialog(file.path())).unwrap();
+        let id = &source.source_id;
+        let expected = host.query_metadata_snapshot(id).unwrap().external_revision;
+        assert_ne!(expected, source.external_revision);
+        let result = host.revalidate(id, &expected).unwrap();
+        assert_eq!(result.status, RevalidationStatus::Match);
+        assert_eq!(result.current.as_ref(), Some(&expected));
+        assert_eq!(host.read_range(id, 0, 8, 8).unwrap().bytes, b"document");
+        let raw = host.revalidate(id, &source.external_revision).unwrap();
+        assert_eq!(raw.current, Some(source.external_revision));
+
+        fs::write(file.path(), b"updated document").unwrap();
+        let changed = host.revalidate(id, &expected).unwrap();
+        assert_eq!(changed.status, RevalidationStatus::Changed);
+        assert!(host.read_range(id, 0, 8, 8).is_err());
+        let next = host.query_metadata_snapshot(id).unwrap().external_revision;
+        assert_eq!(changed.current.as_ref(), Some(&next));
+        assert_eq!(
+            host.revalidate(id, &next).unwrap().status,
+            RevalidationStatus::Match
+        );
+        assert_eq!(host.read_range(id, 0, 7, 7).unwrap().bytes, b"updated");
     }
 
     #[test]

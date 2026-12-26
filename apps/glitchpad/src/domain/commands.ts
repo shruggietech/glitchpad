@@ -92,7 +92,7 @@ export const commandSetFor = (
     [renderer.search, 'find_next', 'Find next', 'F3'],
     [renderer.search, 'find_previous', 'Find previous', 'Shift+F3'],
     [
-      renderer.search,
+      renderer.search && session.renderer.id !== 'docx',
       'go_to_line',
       session.pdf_document ? 'Go to page' : 'Go to line',
       'Ctrl+G',
@@ -145,12 +145,14 @@ export const commandSetFor = (
     ],
     [
       (renderer.inspect_metadata && source.metadata) ||
+        session.renderer.id === 'docx' ||
         Boolean(session.pdf_document?.capabilities.inspect_metadata),
       'metadata',
       'File information',
     ],
     [
       Boolean(
+        session.renderer.id === 'docx' ||
         session.pdf_document?.capabilities.outline ||
         (session.markdown_document &&
           documentMode === 'rendered' &&

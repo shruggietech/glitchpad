@@ -1347,6 +1347,7 @@ dependencies = [
  "image",
  "image-webp",
  "kamadak-exif",
+ "percent-encoding",
  "quick-xml 0.42.0",
  "resvg",
  "roxmltree",

@@ -18,6 +18,7 @@ roxmltree.workspace = true
 simplecss.workspace = true
 svgtypes.workspace = true
 kamadak-exif.workspace = true
+percent-encoding.workspace = true
 quick-xml.workspace = true
 zip.workspace = true
 base64.workspace = true

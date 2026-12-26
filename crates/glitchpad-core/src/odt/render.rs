@@ -1,5 +1,6 @@
 use super::{Failure, MIB, Node, Report, Result, check, limit, package::Package};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,7 +34,8 @@ struct Format {
 #[derive(Default)]
 struct Styles<'a> {
     rules: BTreeMap<(&'a str, &'a str), &'a Node>,
-    numbered: BTreeSet<&'a str>,
+    // Bit zero describes level one. The XML depth bound is below 64.
+    lists: BTreeMap<&'a str, u64>,
 }
 impl<'a> Styles<'a> {
     fn collect(&mut self, root: &'a Node, report: &mut Report) {
@@ -55,13 +57,22 @@ impl<'a> Styles<'a> {
                     {
                         report.omit("Duplicate style");
                     }
-                } else if n.tag == "t:list-style" && n.child("t:list-level-style-number").is_some()
-                {
-                    self.numbered.insert(name);
+                } else if n.tag == "t:list-style" {
+                    let mut mask = 0;
+                    for level in &n.children {
+                        if level.tag == "t:list-level-style-number"
+                            && level.attr("st:num-format") != Some("")
+                            && let Some(depth @ 1..=48) =
+                                level.attr("t:level").and_then(|v| v.parse::<u8>().ok())
+                        {
+                            mask |= 1u64 << (depth - 1);
+                        }
+                    }
+                    self.lists.insert(name, mask);
                 }
             }
         }
-        report.styles = self.rules.len() + self.numbered.len();
+        report.styles = self.rules.len() + self.lists.len();
     }
     fn resolve<'s>(&'s self, family: &str, mut name: &'s str, report: &mut Report) -> Format {
         let mut f = Format::default();
@@ -141,10 +152,38 @@ pub(super) fn document(
 }
 #[derive(Default, Clone, Copy)]
 struct Context {
+    format: Format,
+    list_mask: u64,
+    level: u8,
     header: bool,
     tables: u8,
     inline: bool,
     note: bool,
+}
+impl Format {
+    fn over(self, base: Self) -> Self {
+        Self {
+            bold: self.bold.or(base.bold),
+            italic: self.italic.or(base.italic),
+            underline: self.underline.or(base.underline),
+        }
+    }
+    fn run(self, value: &str) -> Value {
+        let mut run = text(value);
+        for (on, tag) in [
+            (self.bold, "strong"),
+            (self.italic, "em"),
+            (self.underline, "u"),
+        ] {
+            if on == Some(true) {
+                run = element(tag, json!({}), vec![run]);
+            }
+        }
+        run
+    }
+}
+fn bookmark(name: &str) -> String {
+    format!("bookmark-{}", utf8_percent_encode(name, NON_ALPHANUMERIC))
 }
 impl Reader<'_, '_> {
     fn charge(&mut self, bytes: usize) -> Result<()> {
@@ -300,23 +339,17 @@ impl Reader<'_, '_> {
     }
     fn styled(&mut self, n: &Node, ctx: Context, out: &mut Vec<Value>) -> Result<()> {
         let span = n.tag == "t:span";
-        let mut body = self.children(
-            n,
-            Context {
-                inline: true,
-                ..ctx
-            },
-        )?;
+        let mut inner = Context {
+            inline: true,
+            ..ctx
+        };
         if let Some(name) = n.attr("t:style-name") {
-            let f = self
+            inner.format = self
                 .styles
-                .resolve(if span { "text" } else { "paragraph" }, name, self.report);
-            for (on, tag) in [(f.bold, "strong"), (f.italic, "em"), (f.underline, "u")] {
-                if on == Some(true) {
-                    body = vec![element(tag, json!({}), body)];
-                }
-            }
+                .resolve(if span { "text" } else { "paragraph" }, name, self.report)
+                .over(ctx.format);
         }
+        let body = self.children(n, inner)?;
         if span {
             out.extend(body);
         } else if n.tag == "t:h" {
@@ -350,9 +383,14 @@ impl Reader<'_, '_> {
     }
     fn link(&mut self, n: &Node) -> Result<Value> {
         let href = n.attr("x:href").unwrap_or("");
-        if let Some(name) = href.strip_prefix('#').or_else(|| n.attr("t:ref-name")) {
-            self.charge(name.len())?;
-            Ok(json!({"dataMarkdownTarget":format!("#bookmark-{name}")}))
+        if let Some(fragment) = href.strip_prefix('#') {
+            if let Ok(name) = percent_decode_str(fragment).decode_utf8() {
+                return self.bookmark_link(&name);
+            }
+            self.report.omit("Malformed bookmark link");
+            Ok(json!({}))
+        } else if let Some(name) = n.attr("t:ref-name") {
+            self.bookmark_link(name)
         } else if href.starts_with("https://")
             || href.starts_with("http://")
             || href.starts_with("mailto:")
@@ -364,44 +402,50 @@ impl Reader<'_, '_> {
             Ok(json!({}))
         }
     }
-    fn emit(&mut self, n: &Node, ctx: Context, out: &mut Vec<Value>) -> Result<()> {
+    fn bookmark_link(&mut self, name: &str) -> Result<Value> {
+        let target = bookmark(name);
+        self.charge(target.len())?;
+        Ok(json!({"dataMarkdownTarget":format!("#{target}")}))
+    }
+    fn emit(&mut self, n: &Node, mut ctx: Context, out: &mut Vec<Value>) -> Result<()> {
         let mut props = json!({});
         let tag = match n.tag.as_str() {
             "" => {
                 if ctx.inline || !n.value.trim().is_empty() {
-                    out.push(text(&n.value));
+                    out.push(ctx.format.run(&n.value));
                 }
                 return Ok(());
             }
             "t:p" | "t:h" | "t:span" => return self.styled(n, ctx, out),
             "t:section" => "section",
             "t:list" => {
-                if self
-                    .styles
-                    .numbered
-                    .contains(n.attr("t:style-name").unwrap_or(""))
-                {
-                    "ol"
-                } else {
-                    "ul"
+                if let Some(name) = n.attr("t:style-name") {
+                    ctx.list_mask = self.styles.lists.get(name).copied().unwrap_or_else(|| {
+                        self.report.omit("Missing list style");
+                        0
+                    });
                 }
+                let numbered = ctx.list_mask & (1u64 << ctx.level) != 0;
+                ctx.level += 1;
+                if numbered { "ol" } else { "ul" }
             }
             "t:list-item" | "t:list-header" => "li",
             "t:line-break" | "t:soft-page-break" => "br",
             "t:tab" => {
-                out.push(text("\t"));
+                out.push(ctx.format.run("\t"));
                 return Ok(());
             }
             "t:s" => {
                 let count = repeat(n, "t:c", 4096)?;
                 self.charge(count * 2)?;
-                out.push(text(&"\u{a0}".repeat(count)));
+                out.push(ctx.format.run(&"\u{a0}".repeat(count)));
                 return Ok(());
             }
             "t:bookmark" | "t:bookmark-start" | "t:reference-mark" | "t:reference-mark-start" => {
                 let name = n.attr("t:name").unwrap_or("");
-                self.charge(name.len())?;
-                props["id"] = json!(format!("bookmark-{name}"));
+                let id = bookmark(name);
+                self.charge(id.len())?;
+                props["id"] = json!(id);
                 "a"
             }
             "t:bookmark-end"

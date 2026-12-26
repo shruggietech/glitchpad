@@ -55,6 +55,13 @@ export async function checkOdtReader(browser, origin, axePath, dir) {
         return {
           heading: article.querySelector('h2').textContent,
           strong: article.querySelector('strong').textContent,
+          mixed: Boolean(article.querySelector('ul > li > ol > li > ul')),
+          reset: Array.from(article.querySelectorAll('p')).some(
+            (p) =>
+              p.childNodes[1]?.nodeType === Node.TEXT_NODE &&
+              p.childNodes[1]?.textContent === 'Plain' &&
+              p.querySelectorAll('u em strong').length === 2,
+          ),
           header: article.querySelector('th').colSpan,
           caption: article.querySelector('caption').textContent,
           note: article.textContent.includes('Note body'),
@@ -67,6 +74,8 @@ export async function checkOdtReader(browser, origin, axePath, dir) {
       assert.deepEqual(proof, {
         heading: 'Chapter',
         strong: 'this',
+        mixed: true,
+        reset: true,
         header: 2,
         caption: 'Figures',
         note: true,
@@ -86,7 +95,7 @@ export async function checkOdtReader(browser, origin, axePath, dir) {
           name,
         );
       for (const [selector, id] of [
-        ['a[role=link]', 'odt-bookmark-start'],
+        ['a[role=link]', 'odt-bookmark-Caf%C3%A9%20start'],
         ['sup a', 'odt-note-1'],
         ['section a', 'odt-ref-1'],
       ]) {

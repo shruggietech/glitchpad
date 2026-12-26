@@ -5,7 +5,7 @@ import { installNativeSeams } from './check-android-authoring-layout.mjs';
 
 // Only source and image IPC are simulated. Exercise the shipped app, worker,
 // sanitizer, focus handling, command bindings and inspector in a real WebView engine.
-export function installDocx(bytes, omitImage, interrupt = true) {
+export function installDocx(bytes, omitImage, interrupt = true, odt = null) {
   const host = window.__TAURI_INTERNALS__;
   const invoke = host.invoke.bind(host);
   const identity = {
@@ -71,7 +71,7 @@ export function installDocx(bytes, omitImage, interrupt = true) {
               external_revision: revision,
               descriptor: {
                 identity,
-                display_name: 'Field notes.docx',
+                display_name: odt ? 'Field notes.odt' : 'Field notes.docx',
                 kind: 'file',
                 byte_length: bytes.length,
                 capabilities: {
@@ -97,6 +97,14 @@ export function installDocx(bytes, omitImage, interrupt = true) {
           bytes: bytes.slice(args.offset, args.offset + args.length),
           end_of_source: args.offset + args.length >= bytes.length,
         };
+      case 'parse_odt_source':
+        if (
+          !odt ||
+          args.sourceId !== 'word' ||
+          args.expectedRevision.change_token !== 'v1'
+        )
+          throw new Error('Invalid ODT request');
+        return odt;
       case 'render_office_image':
         if (omitImage) throw new Error('Image limit');
         return Uint8Array.from(args.bytes).buffer;
@@ -107,7 +115,7 @@ export function installDocx(bytes, omitImage, interrupt = true) {
         return {
           source_id: 'word',
           external_revision: revision,
-          display_name: 'Field notes.docx',
+          display_name: odt ? 'Field notes.odt' : 'Field notes.docx',
           source_kind: 'file',
           byte_length: bytes.length,
           modified_unix_nanos: null,

@@ -30,6 +30,7 @@ export function requireOffice(
 export function reportFor(parts: number) {
   return {
     version: 'OOXML Transitional',
+    styles: 0,
     parts,
     relationships: 0,
     media: 0,

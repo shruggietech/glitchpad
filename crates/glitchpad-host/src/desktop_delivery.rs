@@ -121,7 +121,13 @@ impl DesktopDeliveryQueue {
         let mut accepted = 0;
         for resource in resources {
             let acquired = match resource {
-                Ok(path) if governed_extension(&path) => {
+                Ok(path)
+                    if governed_extension(&path)
+                        || (matches!(kind, DesktopDeliveryKind::Dialog)
+                            && path
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("odt"))) =>
+                {
                     let delivery = match kind {
                         DesktopDeliveryKind::Dialog => DesktopDelivery::dialog(path),
                         DesktopDeliveryKind::Drop => DesktopDelivery::dropped(path),
@@ -289,6 +295,7 @@ pub(crate) async fn choose_desktop_sources(
             .file()
             .add_filter("PDF", &["pdf"])
             .add_filter("Word document", &["docx"])
+            .add_filter("OpenDocument Text", &["odt"])
             .add_filter("Images", IMAGE_EXTENSIONS)
             .add_filter("Markdown", &["md", "markdown"])
             .add_filter("Mermaid", &["mmd", "mermaid"])
@@ -575,6 +582,18 @@ mod tests {
             queue.drain(1).expect("second drain")[0].status,
             DesktopDeliveryStatus::Opened
         );
+    }
+
+    #[test]
+    fn explicit_odt_selection_does_not_enable_associations() {
+        let (_root, path) = fixture("chapter.ODT");
+        assert!(!super::governed_extension(&path));
+        let queue = DesktopDeliveryQueue::new();
+        let host = DesktopSourceHost::new();
+        queue
+            .enqueue_paths(&host, DesktopDeliveryKind::Dialog, [path])
+            .expect("enqueue");
+        assert!(queue.drain(1).expect("drain")[0].source.is_some());
     }
 
     #[test]

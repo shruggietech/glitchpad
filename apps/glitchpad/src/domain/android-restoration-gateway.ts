@@ -1,4 +1,5 @@
-import { isWordSource, createDocxSession } from './docx-source';
+import { officeFormat, isOfficeRenderer } from './office-format';
+import { createOfficeSession } from './docx-source';
 import { invoke } from '@tauri-apps/api/core';
 
 import {
@@ -30,6 +31,7 @@ const RESTORABLE_RENDERERS = new Set([
   'image',
   'pdf',
   'docx',
+  'odt',
 ]);
 
 interface RangeReadResult {
@@ -182,15 +184,19 @@ export const materializeAndroidSource = async (
       source.external_revision,
       idPrefix,
     );
-  if (isWordSource(source.descriptor))
-    return createDocxSession(
+  if (
+    isOfficeRenderer(rendererId) &&
+    officeFormat(source.descriptor) !== rendererId
+  )
+    throw new Error('The restored office document type has changed');
+  if (officeFormat(source.descriptor))
+    return createOfficeSession(
       source.descriptor,
       source.source_id,
       source.external_revision,
       idPrefix,
     );
-  if (rendererId === 'docx')
-    throw new Error('The restored source is no longer a Word document');
+
   if (rendererId === 'pdf')
     throw new Error('The restored source is no longer a PDF');
   if (rendererId === 'image')

@@ -2,15 +2,17 @@
 
 All notable changes to Glitchpad are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.0] - In preparation
+## [Unreleased]
+
+S056 adds candidate-only OpenDocument Text reading, heading navigation, search, tables, images, notes and document facts. ODT remains planned for public activation.
+
+### Decisions
+
+2026-12-26. Use the revision-bound native reader and a bounded Rust OpenDocument parser to produce a sanitized shared office tree. An explicit desktop file choice can exercise this candidate without registering the format. The browser check consumes the same package and parse result as the Rust tests. Keep qualification and release claims separate.
+
+## [0.4.0] - 2026-12-26
 
 S053 adds read-only DOCX viewing, heading navigation, search, pictures, tables, linked notes and file information. S054 adds licensed compatibility fixtures, package and resource checks, and native registration for Windows, macOS, Linux and Android. Word layout is approximate. ODT remains planned.
-
-## [0.3.1] - 2026-11-10
-
-Maintenance for the S049/S050 PDF release: dependency convergence in #265 and #267, preserved native print and Android task contracts, stable integrity encoding, fallible memory sampling, refreshed notices, and bounded test-readiness allowances. Fresh packages and accepted staging evidence are required before publication.
-
-## [Unreleased]
 
 ### Fixed
 
@@ -19,6 +21,10 @@ Maintenance for the S049/S050 PDF release: dependency convergence in #265 and #2
 ### Decisions
 
 - 2026-12-25 (S052) Exercise the installed Windows Markdown picker before repair and verify document recovery at two window sizes. Retain the existing source, association and portable checks. Update dependencies flagged by the required advisory gate and refresh DOMPurify and serde_json notices.
+
+## [0.3.1] - 2026-11-10
+
+Maintenance for the S049/S050 PDF release: dependency convergence in #265 and #267, preserved native print and Android task contracts, stable integrity encoding, fallible memory sampling, refreshed notices, and bounded test-readiness allowances. Fresh packages and accepted staging evidence are required before publication.
 
 ## [0.3.0]
 

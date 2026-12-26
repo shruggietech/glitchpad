@@ -1,4 +1,5 @@
-import { isWordSource, createDocxSession } from './docx-source';
+import { officeFormat } from './office-format';
+import { createOfficeSession } from './docx-source';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
@@ -301,8 +302,8 @@ export const createDesktopDeliveryGateway = (
         source.external_revision,
         'desktop',
       );
-    if (isWordSource(source.descriptor))
-      return createDocxSession(
+    if (officeFormat(source.descriptor))
+      return createOfficeSession(
         source.descriptor,
         source.source_id,
         source.external_revision,

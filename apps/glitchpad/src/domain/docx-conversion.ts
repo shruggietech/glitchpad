@@ -1,9 +1,7 @@
 import mammoth from 'mammoth/mammoth.browser.js';
 import { DOMParser, type Node as XmlNode } from '@xmldom/xmldom';
 import type { Element, Root, Text } from 'hast';
-import rehypeSanitize from 'rehype-sanitize';
-import { unified } from 'unified';
-import { sanitationSchema } from './semantic-schema';
+import { officeSanitizer } from './office-sanitize';
 import { classifyMarkdownTarget } from './markdown-url';
 import {
   omit,
@@ -19,16 +17,6 @@ export interface OfficeDocument {
   report: OfficeReport;
   media: ArrayBuffer[];
 }
-
-const sanitizer = unified().use(rehypeSanitize, {
-  ...sanitationSchema,
-  tagNames: [...sanitationSchema.tagNames, 'sub', 's', 'caption', 'tfoot'],
-  attributes: {
-    ...sanitationSchema.attributes,
-    td: ['colSpan', 'rowSpan'],
-    th: ['colSpan', 'rowSpan'],
-  },
-});
 
 // Parse the converter output as detached data. Neither the browser's HTML
 // loader nor a native command ever receives a URL or markup from this tree.
@@ -109,7 +97,7 @@ export function toSemantic(
     type: 'root',
     children: children(document.documentElement, 0),
   };
-  return sanitizer.runSync(root);
+  return officeSanitizer.runSync(root);
 }
 
 export async function convertDocx(

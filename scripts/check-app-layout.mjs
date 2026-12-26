@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkOdtReader } from './check-odt-reader.mjs';
 import { checkDocxReader } from './check-docx-reader.mjs';
 import { checkDocumentRecovery } from './check-document-recovery.mjs';
 import { createHash } from 'node:crypto';
@@ -478,6 +479,7 @@ export async function checkAppLayout({
   legacy = false,
   onlyProfile = '',
   onlyGroup = '',
+  odtFixtures = '',
 } = {}) {
   if (sourceCommit !== null) assert.match(sourceCommit, /^[a-f0-9]{40}$/u);
   const appRoot = resolve(distDir);
@@ -626,6 +628,15 @@ export async function checkAppLayout({
     'recovery',
   ];
   try {
+    if (odtFixtures) {
+      const cases = await checkOdtReader(
+        browser,
+        origin,
+        require.resolve('axe-core/axe.min.js'),
+        odtFixtures,
+      );
+      return { cases };
+    }
     const office =
       !legacy && !onlyProfile && !onlyGroup
         ? await checkDocxReader(
@@ -2813,6 +2824,7 @@ if (
     legacy: process.argv.includes('--legacy'),
     onlyProfile: argument('--profile'),
     onlyGroup: argument('--group'),
+    odtFixtures: argument('--odt-fixtures'),
   });
   console.log(
     'Verified ' +

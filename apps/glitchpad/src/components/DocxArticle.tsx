@@ -62,16 +62,18 @@ export function findOfficeText(article: HTMLElement, query: string) {
 
 export const DocxArticle = memo(function DocxArticle({
   doc,
+  prefix,
   navigate,
 }: {
   doc: OpenOfficeDocument;
+  prefix: string;
   navigate: (target: string) => void;
 }) {
   function node(item: RootContent, key: number): ReactNode {
     if (item.type === 'text') return item.value;
     if (item.type !== 'element') return null;
     const props = item.properties;
-    const id = typeof props.id === 'string' ? 'word-' + props.id : undefined;
+    const id = typeof props.id === 'string' ? prefix + props.id : undefined;
     const children = item.children.map(node);
     const target = String(props.dataMarkdownTarget ?? '');
     switch (item.tagName) {

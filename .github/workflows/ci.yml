@@ -606,6 +606,11 @@ jobs:
       - run: pnpm --filter @shruggietech/glitchpad exec vitest run src/domain/pdf-
       - run: pnpm build
       - run: pnpm exec puppeteer browsers install chrome-headless-shell
+      - name: Verify the ODT reader with a native parse result
+        run: |
+          mkdir -p /tmp/odt-reader
+          ODT_FIXTURE_OUT=/tmp/odt-reader cargo test --locked -p glitchpad-core --test odt
+          node scripts/check-app-layout.mjs --odt-fixtures /tmp/odt-reader
       - run: node scripts/check-pdf-runtime.mjs
       - name: Install the actual minimum Chromium
         run: |

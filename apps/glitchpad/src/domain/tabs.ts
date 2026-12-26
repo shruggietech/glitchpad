@@ -1,3 +1,4 @@
+import { isOfficeRenderer } from './office-format';
 import { integrityOf } from './recovery';
 import { externalRevisionMatches } from './contracts';
 import type {
@@ -400,7 +401,7 @@ export const tabReducer = (state: TabState, action: TabAction): TabState => {
       )
         return state;
       if (
-        (target.image_document || target.renderer.id === 'docx') &&
+        (target.image_document || isOfficeRenderer(target.renderer.id)) &&
         (target.source_state === 'unavailable' ||
           JSON.stringify(target.external_revision) !==
             JSON.stringify(action.source.external_revision))
@@ -460,7 +461,7 @@ export const tabReducer = (state: TabState, action: TabAction): TabState => {
           session.revision === action.expectedRevision,
       );
       if (!target || target.source_id !== action.sourceId) return state;
-      if (target.image_document || target.renderer.id === 'docx') {
+      if (target.image_document || isOfficeRenderer(target.renderer.id)) {
         if (target.source_state === 'unavailable') return state;
         const unavailable = {
           ...target,

@@ -35,7 +35,8 @@ export interface MetadataCatalogEntry {
   value_kind: MetadataValueKind;
   sensitivity: MetadataSensitivity;
   copy_policy: MetadataCopyPolicy;
-  applies: 'all' | 'text' | 'markdown' | 'mermaid' | 'image' | 'pdf' | 'docx';
+  applies:
+    'all' | 'text' | 'markdown' | 'mermaid' | 'image' | 'pdf' | 'docx' | 'odt';
 }
 
 export interface MetadataFact {
@@ -88,46 +89,57 @@ const entry = (
   copy_policy,
 });
 
-export const METADATA_CATALOG: readonly MetadataCatalogEntry[] = [
-  entry('docx.format', 'content', 'Word format', 'text', 'docx'),
-  entry('docx.parser', 'renderer', 'Word reader', 'text', 'docx'),
-  entry('docx.parts', 'content', 'Package parts', 'integer', 'docx'),
-  entry('docx.relationships', 'content', 'Relationships', 'integer', 'docx'),
-  entry('docx.media', 'content', 'Media parts', 'integer', 'docx'),
-  entry('docx.headings', 'content', 'Headings', 'integer', 'docx'),
-  entry('docx.tables', 'content', 'Tables', 'integer', 'docx'),
-  entry('docx.notes', 'content', 'Notes', 'integer', 'docx'),
-  entry('docx.omitted', 'content', 'Omissions and warnings', 'integer', 'docx'),
-  entry('docx.comments', 'content', 'Contains comments', 'boolean', 'docx'),
+const officeCatalog = (id: 'docx' | 'odt'): MetadataCatalogEntry[] => [
   entry(
-    'docx.changes',
+    id + '.format',
     'content',
-    'Contains tracked changes',
-    'boolean',
-    'docx',
+    id === 'odt' ? 'OpenDocument format' : 'Word format',
+    'text',
+    id,
   ),
+  entry(
+    id + '.parser',
+    'renderer',
+    id === 'odt' ? 'OpenDocument reader' : 'Word reader',
+    'text',
+    id,
+  ),
+  entry(id + '.parts', 'content', 'Package parts', 'integer', id),
+  entry(id + '.relationships', 'content', 'Relationships', 'integer', id),
+  entry(id + '.media', 'content', 'Media parts', 'integer', id),
+  entry(id + '.headings', 'content', 'Headings', 'integer', id),
+  entry(id + '.tables', 'content', 'Tables', 'integer', id),
+  entry(id + '.notes', 'content', 'Notes', 'integer', id),
+  entry(id + '.omitted', 'content', 'Omissions and warnings', 'integer', id),
+  entry(id + '.comments', 'content', 'Contains comments', 'boolean', id),
+  entry(id + '.changes', 'content', 'Contains tracked changes', 'boolean', id),
   ...Array.from({ length: 64 }, (_, i) =>
     entry(
-      'docx.property_' + i,
+      id + '.property_' + i,
       'embedded',
       'Document property ' + (i + 1),
       'text',
-      'docx',
+      id,
       'sensitive',
       'explicit_confirmation',
     ),
   ),
   ...Array.from({ length: 32 }, (_, i) =>
     entry(
-      'docx.omission_' + i,
+      id + '.omission_' + i,
       'renderer',
       'Report item ' + (i + 1),
       'text',
-      'docx',
+      id,
       'sensitive',
       'explicit_confirmation',
     ),
   ),
+];
+export const METADATA_CATALOG: readonly MetadataCatalogEntry[] = [
+  ...officeCatalog('docx'),
+  ...officeCatalog('odt'),
+  entry('odt.styles', 'content', 'Styles', 'integer', 'odt'),
   entry(
     'pdf.inspection_status',
     'renderer',
@@ -569,8 +581,7 @@ export const projectSessionMetadata = (
   for (const item of METADATA_CATALOG) {
     if (
       appliesTo(item, session) &&
-      !item.key.startsWith('docx.property_') &&
-      !item.key.startsWith('docx.omission_')
+      !/^(?:docx|odt)\.(?:property|omission)_/u.test(item.key)
     )
       facts.set(item.key, missing(item.key, producerFor(item.key), session));
   }

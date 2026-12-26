@@ -25,14 +25,23 @@ import {
 import { LargeTextSurface } from './LargeTextSurface';
 import { MermaidSurface } from './MermaidSurface';
 import { ImageSurface } from './ImageSurface';
-const PdfSurface = lazy(() => import('./PdfSurface').then(module => ({ default: module.PdfSurface })));
+const DocxSurface = lazy(() =>
+  import('./DocxSurface').then((module) => ({ default: module.DocxSurface })),
+);
+const PdfSurface = lazy(() =>
+  import('./PdfSurface').then((module) => ({ default: module.PdfSurface })),
+);
 import type { PdfDocumentState } from '../domain/pdf-contract';
 import type { ImageDocumentState } from '../domain/image-contract';
 import type { MetadataContribution } from '../domain/metadata';
 import { DocumentErrorBoundary } from './DocumentErrorBoundary';
 
 interface DocumentSurfaceProps {
-  onPdfChange?: (id: string, expectedRevision: number, state: PdfDocumentState) => void;
+  onPdfChange?: (
+    id: string,
+    expectedRevision: number,
+    state: PdfDocumentState,
+  ) => void;
   session: ShellSession | null;
   onCommandStateChange?: (state: EditorCommandState) => void;
   onFailure?: RecoveryFailureReporter;
@@ -199,85 +208,111 @@ export const DocumentSurface = forwardRef<
     reset?.();
   };
 
-  const presentation = session.pdf_document ? (
-    <Suspense fallback={<p role="status">Loading PDF renderer…</p>}>
-      <PdfSurface ref={ref} key={session.id} session={session} onPdfChange={onPdfChange} onOpenMetadata={onOpenMetadata} externalLinkGateway={externalLinkGateway} onMetadataContribution={onMetadataContribution} />
-    </Suspense>
-  ) : session.image_document ? (
-    <ImageSurface
-      ref={ref}
-      key={session.id}
-      session={session}
-      recoveryProbeGeneration={recoveryProbeGeneration}
-      onImageChange={onImageChange}
-      onOpenMetadata={onOpenMetadata}
-    />
-  ) : session.text_document ? (
-    session.text_document.mode === 'refused' ? (
-      <p className="document-limit" role="alert">
-        This text source exceeds the 256 MiB viewing limit. Use a streaming log
-        viewer or command-line pager for this file.
-      </p>
-    ) : session.text_document.mode === 'large_read_only' ? (
-      <LargeTextSurface ref={ref} session={session} />
-    ) : session.renderer.id === 'markdown' ? (
-      <div className="markdown-recovery-layout">
-        {projectionSuppressed && (
-          <div className="markdown-recovery-banner" role="status">
-            <p>
-              Rendered preview is paused after a contained failure. Source
-              remains available.
-            </p>
-            <button type="button" onClick={() => retryMarkdownPreview()}>
-              Retry preview
-            </button>
-          </div>
-        )}
-        <MarkdownSurface
+  const presentation =
+    session.renderer.id === 'docx' ? (
+      <Suspense fallback={<p role="status">Loading Word reader…</p>}>
+        <DocxSurface
+          ref={ref}
+          key={
+            session.id +
+            ':' +
+            session.revision +
+            ':' +
+            (session.source_state ?? '')
+          }
+          session={session}
+          onOpenMetadata={onOpenMetadata}
+          externalLinkGateway={externalLinkGateway}
+          onMetadataContribution={onMetadataContribution}
+        />
+      </Suspense>
+    ) : session.pdf_document ? (
+      <Suspense fallback={<p role="status">Loading PDF renderer…</p>}>
+        <PdfSurface
+          ref={ref}
+          key={session.id}
+          session={session}
+          onPdfChange={onPdfChange}
+          onOpenMetadata={onOpenMetadata}
+          externalLinkGateway={externalLinkGateway}
+          onMetadataContribution={onMetadataContribution}
+        />
+      </Suspense>
+    ) : session.image_document ? (
+      <ImageSurface
+        ref={ref}
+        key={session.id}
+        session={session}
+        recoveryProbeGeneration={recoveryProbeGeneration}
+        onImageChange={onImageChange}
+        onOpenMetadata={onOpenMetadata}
+      />
+    ) : session.text_document ? (
+      session.text_document.mode === 'refused' ? (
+        <p className="document-limit" role="alert">
+          This text source exceeds the 256 MiB viewing limit. Use a streaming
+          log viewer or command-line pager for this file.
+        </p>
+      ) : session.text_document.mode === 'large_read_only' ? (
+        <LargeTextSurface ref={ref} session={session} />
+      ) : session.renderer.id === 'markdown' ? (
+        <div className="markdown-recovery-layout">
+          {projectionSuppressed && (
+            <div className="markdown-recovery-banner" role="status">
+              <p>
+                Rendered preview is paused after a contained failure. Source
+                remains available.
+              </p>
+              <button type="button" onClick={() => retryMarkdownPreview()}>
+                Retry preview
+              </button>
+            </div>
+          )}
+          <MarkdownSurface
+            onCommandStateChange={onCommandStateChange}
+            onFailure={onFailure}
+            key={`${session.id}:${recoveryAttempt}:${recoveryProbeGeneration}`}
+            ref={ref}
+            session={session}
+            projectionSuppressed={projectionSuppressed}
+            recoveryAttempt={recoveryAttempt}
+            lifecycleFailureProbe={
+              lifecycleFailureDocument === currentDocumentKey
+            }
+            onEnterRecoverySource={() => enterRecoverySource()}
+            onDocumentChange={onDocumentChange}
+            onLanguageChange={onLanguageChange}
+            onMarkdownChange={onMarkdownChange}
+            externalLinkGateway={externalLinkGateway}
+            localAssetGateway={localAssetGateway}
+            onOpenMetadata={onOpenMetadata}
+            onMetadataContribution={onMetadataContribution}
+          />
+        </div>
+      ) : session.renderer.id === 'mermaid' ? (
+        <MermaidSurface
           onCommandStateChange={onCommandStateChange}
-          onFailure={onFailure}
-          key={`${session.id}:${recoveryAttempt}:${recoveryProbeGeneration}`}
+          key={session.id}
           ref={ref}
           session={session}
-          projectionSuppressed={projectionSuppressed}
-          recoveryAttempt={recoveryAttempt}
-          lifecycleFailureProbe={
-            lifecycleFailureDocument === currentDocumentKey
-          }
-          onEnterRecoverySource={() => enterRecoverySource()}
           onDocumentChange={onDocumentChange}
           onLanguageChange={onLanguageChange}
-          onMarkdownChange={onMarkdownChange}
-          externalLinkGateway={externalLinkGateway}
-          localAssetGateway={localAssetGateway}
+          onMermaidChange={onMermaidChange ?? (() => undefined)}
           onOpenMetadata={onOpenMetadata}
           onMetadataContribution={onMetadataContribution}
         />
-      </div>
-    ) : session.renderer.id === 'mermaid' ? (
-      <MermaidSurface
-        onCommandStateChange={onCommandStateChange}
-        key={session.id}
-        ref={ref}
-        session={session}
-        onDocumentChange={onDocumentChange}
-        onLanguageChange={onLanguageChange}
-        onMermaidChange={onMermaidChange ?? (() => undefined)}
-        onOpenMetadata={onOpenMetadata}
-        onMetadataContribution={onMetadataContribution}
-      />
+      ) : (
+        <TextEditorSurface
+          onCommandStateChange={onCommandStateChange}
+          ref={ref}
+          session={session}
+          onDocumentChange={onDocumentChange}
+          onLanguageChange={onLanguageChange}
+        />
+      )
     ) : (
-      <TextEditorSurface
-        onCommandStateChange={onCommandStateChange}
-        ref={ref}
-        session={session}
-        onDocumentChange={onDocumentChange}
-        onLanguageChange={onLanguageChange}
-      />
-    )
-  ) : (
-    <pre className="document-content">{session.content}</pre>
-  );
+      <pre className="document-content">{session.content}</pre>
+    );
   const markdown = session.renderer.id === 'markdown';
   const canRecover =
     markdown &&
@@ -310,12 +345,22 @@ export const DocumentSurface = forwardRef<
           <div className="document-render-failure">
             <div role="alert">
               <h2>
-                <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"
-                  fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <svg
+                  aria-hidden="true"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                >
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 7v6m0 4h.01" />
                 </svg>
-                {canRecover ? 'Markdown preview failed' : 'Document display failed'}
+                {canRecover
+                  ? 'Markdown preview failed'
+                  : 'Document display failed'}
               </h2>
               <p>
                 {canRecover
@@ -328,7 +373,10 @@ export const DocumentSurface = forwardRef<
                 <Button onClick={() => enterRecoverySource(reset)}>
                   View source
                 </Button>
-                <Button variant="secondary" onClick={() => retryMarkdownPreview(reset)}>
+                <Button
+                  variant="secondary"
+                  onClick={() => retryMarkdownPreview(reset)}
+                >
                   Retry preview
                 </Button>
               </div>

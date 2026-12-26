@@ -31,7 +31,7 @@ public static class GlitchpadPicker {
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extraInfo);
     [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, int msg, int w, IntPtr l);
-    public static bool ChooseMarkdown(IntPtr combo) {
+    public static bool Choose(IntPtr combo, string prefix) {
         const int count=0x146, length=0x149, text=0x148, select=0x14e, current=0x147;
         int size = (int)SendMessage(combo, count, 0, IntPtr.Zero);
         for (int i=0; i<size; i++) {
@@ -39,7 +39,7 @@ public static class GlitchpadPicker {
             if (n < 0 || n > 1024) continue;
             var label = new StringBuilder(n + 1);
             SendMessage(combo, text, i, label);
-            if (!label.ToString().StartsWith("Markdown", StringComparison.Ordinal)) continue;
+            if (!label.ToString().StartsWith(prefix, StringComparison.Ordinal)) continue;
             SendMessage(combo, select, i, IntPtr.Zero);
             // Notify the native file dialog of CBN_SELCHANGE.
             SendMessage(GetParent(combo), 0x111, 1136 | (1 << 16), combo);
@@ -58,9 +58,9 @@ $record = [ordered]@{
     installer_sha256 = (Get-FileHash -LiteralPath $Installer).Hash
     windows = [Environment]::OSVersion.Version.ToString()
     state = 'first_launch_before_repair'
-    route = 'native_picker_markdown'
+    route = 'native_picker_markdown_and_word'
     stage = 'launch'
-    cases = [ordered]@{ rule = 'not_run'; minimal = 'not_run'; representative = 'not_run' }
+    cases = [ordered]@{ rule = 'not_run'; minimal = 'not_run'; representative = 'not_run'; word = 'not_run' }
 }
 
 function Wait-PickerStep([string] $Stage, [scriptblock] $Check) {
@@ -103,10 +103,16 @@ function Invoke-PickerAction([string] $Name) {
     [GlitchpadPicker]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
 }
 
-function Open-Markdown([string] $Case, [string] $Content, [string[]] $Expected) {
+function Open-PickerDocument([string] $Case, [string] $Content, [string[]] $Expected) {
     $record.cases[$Case] = 'pending'
-    $path = Join-Path $root "$Case.md"
-    [IO.File]::WriteAllText($path, $Content, [Text.UTF8Encoding]::new($false))
+    if ($Case -eq 'word') {
+        $prefix = 'Word document'
+        $path = Join-Path $env:RUNNER_TEMP 'picker.docx'
+    } else {
+        $prefix = 'Markdown'
+        $path = Join-Path $root "$Case.md"
+        [IO.File]::WriteAllText($path, $Content, [Text.UTF8Encoding]::new($false))
+    }
     $digest = (Get-FileHash -LiteralPath $path).Hash
     $rawHeading = '# ' + $Expected[0]
     if ($Case -eq 'rule') {
@@ -123,7 +129,7 @@ function Open-Markdown([string] $Case, [string] $Content, [string[]] $Expected) 
         Find-PickerElement $window ([AutomationElement]::ClassNameProperty) '#32770'
     }
     $type = Wait-PickerStep 'file type' { Find-PickerElement $dialog ([AutomationElement]::AutomationIdProperty) '1136' }
-    Wait-PickerStep 'Markdown choice' { [GlitchpadPicker]::ChooseMarkdown($type.Current.NativeWindowHandle) } | Out-Null
+    Wait-PickerStep "$prefix choice" { [GlitchpadPicker]::Choose($type.Current.NativeWindowHandle, $prefix) } | Out-Null
     $record.stage = 'filename'
     $edit = $dialog.FindFirst([TreeScope]::Descendants, [AndCondition]::new(
         [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, '1148'),
@@ -164,8 +170,8 @@ try {
         $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($app.Id) AND Name = 'msedgewebview2.exe'" | Select-Object -First 1
         if ($child) { [Diagnostics.FileVersionInfo]::GetVersionInfo($child.ExecutablePath).FileVersion }
     }
-    Open-Markdown rule "# Picker rule 52B`n`n---`n`nAfter rule" @('Picker rule 52B', 'After rule')
-    Open-Markdown minimal "# Picker heading 52A" @('Picker heading 52A')
+    Open-PickerDocument rule "# Picker rule 52B`n`n---`n`nAfter rule" @('Picker rule 52B', 'After rule')
+    Open-PickerDocument minimal "# Picker heading 52A" @('Picker heading 52A')
     $sample = @'
 # Picker sample 52C
 
@@ -181,7 +187,8 @@ Second line
 | --- |
 | Result |
 '@
-    Open-Markdown representative $sample @('Picker sample 52C', 'Café Ω', 'sampleCode', 'Result')
+    Open-PickerDocument representative $sample @('Picker sample 52C', 'Café Ω', 'sampleCode', 'Result')
+    Open-PickerDocument word '' @('Field notes Ω', 'Birch')
     $record.stage = 'complete'
 } finally {
     $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Receipt -Encoding utf8NoBOM

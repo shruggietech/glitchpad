@@ -794,7 +794,9 @@ export function App({
 
   useEffect(() => {
     if (
-      (!inspectorOpen && !activeSession?.image_document) ||
+      (!inspectorOpen &&
+        !activeSession?.image_document &&
+        activeSession?.renderer.id !== 'docx') ||
       !activeSession?.source_id ||
       !selectedMetadataGateway
     ) {
@@ -1749,7 +1751,9 @@ export function App({
               localAssetGateway={localAssetGateway}
               onOpenMetadata={openMetadata}
               onMetadataContribution={publishMetadata}
-              onPdfChange={(id, expectedRevision, pdf) => dispatch({ type: 'update_pdf', id, expectedRevision, pdf })}
+              onPdfChange={(id, expectedRevision, pdf) =>
+                dispatch({ type: 'update_pdf', id, expectedRevision, pdf })
+              }
               onImageChange={(id, expectedRevision, image) =>
                 dispatch({ type: 'update_image', id, expectedRevision, image })
               }

@@ -1,3 +1,4 @@
+import { isWordSource, createDocxSession } from './docx-source';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
@@ -291,8 +292,22 @@ export const createDesktopDeliveryGateway = (
         imageCodec,
         'desktop',
       );
-    if (await identifyPdfSource(call, source.source_id, source.external_revision))
-      return createPdfSession(source.descriptor, source.source_id, source.external_revision, 'desktop');
+    if (
+      await identifyPdfSource(call, source.source_id, source.external_revision)
+    )
+      return createPdfSession(
+        source.descriptor,
+        source.source_id,
+        source.external_revision,
+        'desktop',
+      );
+    if (isWordSource(source.descriptor))
+      return createDocxSession(
+        source.descriptor,
+        source.source_id,
+        source.external_revision,
+        'desktop',
+      );
     const { text, sourceBytes, encoding } = await readSource(call, source);
     const renderer = rendererFor(source.descriptor.display_name);
     const textDocument = createTextDocument({

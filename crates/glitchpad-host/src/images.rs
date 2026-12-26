@@ -407,6 +407,45 @@ fn failed_family_state(
         })
 }
 
+/// Decode one embedded raster through the same admission and cancellation owner
+/// as a standalone image. No path, URI, or external relationship is accepted.
+#[tauri::command]
+pub(crate) async fn render_office_image(
+    app: tauri::AppHandle,
+    source_id: SourceId,
+    expected_revision: ExternalRevision,
+    request_id: String,
+    bytes: Vec<u8>,
+    remaining: u64,
+) -> Result<tauri::ipc::Response, CoreError> {
+    if bytes.len() > 4 * 1024 * 1024 || remaining == 0 {
+        return Err(unavailable("Embedded image exceeds the document budget"));
+    }
+    let permit = app
+        .state::<ImageRenderHost>()
+        .begin(&source_id, &request_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if !current_revision(&app, &source_id, &expected_revision)? {
+            return Err(unavailable("Document changed"));
+        }
+        let limits = ImageLimits {
+            surface_bytes: remaining.min(64 * 1024 * 1024),
+            peak_bytes: 128 * 1024 * 1024,
+        };
+        let decoded = glitchpad_core::images::decode_image(&bytes, &limits, &permit.cancel)
+            .map_err(|_| unavailable("Embedded image unavailable"))?;
+        if decoded.descriptor.decoded_bytes > limits.surface_bytes
+            || permit.cancel.load(Ordering::Acquire)
+            || !current_revision(&app, &source_id, &expected_revision)?
+        {
+            return Err(unavailable("Embedded image unavailable"));
+        }
+        Ok(tauri::ipc::Response::new(decoded.png_bytes))
+    })
+    .await
+    .map_err(|_| unavailable("Embedded image decode failed"))?
+}
+
 #[tauri::command]
 pub(crate) async fn render_image_source(
     app: tauri::AppHandle,

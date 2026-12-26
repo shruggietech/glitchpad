@@ -10,6 +10,10 @@ Maintenance for the S049/S050 PDF release: dependency convergence in #265 and #2
 
 ## [Unreleased]
 
+### Added
+
+- S053 adds a candidate Word document reader with heading navigation, find, embedded pictures, tables, linked notes and file information. Stable DOCX registration and release qualification remain pending.
+
 ### Fixed
 
 - Markdown previews now render thematic breaks and hard line breaks without failing the entire document. Failed previews offer keyboard-accessible source and retry actions with a clear error heading. Other formats receive relevant guidance.

@@ -400,7 +400,7 @@ export const tabReducer = (state: TabState, action: TabAction): TabState => {
       )
         return state;
       if (
-        target.image_document &&
+        (target.image_document || target.renderer.id === 'docx') &&
         (target.source_state === 'unavailable' ||
           JSON.stringify(target.external_revision) !==
             JSON.stringify(action.source.external_revision))
@@ -415,14 +415,16 @@ export const tabReducer = (state: TabState, action: TabAction): TabState => {
           },
           external_revision: action.source.external_revision,
           source_state: 'available' as const,
-          image_document: {
-            ...target.image_document,
-            descriptor: null,
-            metadata: null,
-            family_state: null,
-            selection: null,
-            status: 'idle' as const,
-          },
+          image_document: target.image_document
+            ? {
+                ...target.image_document,
+                descriptor: null,
+                metadata: null,
+                family_state: null,
+                selection: null,
+                status: 'idle' as const,
+              }
+            : null,
           metadata: undefined,
         };
         const metadata = mergeSourceMetadataSnapshot(
@@ -458,20 +460,22 @@ export const tabReducer = (state: TabState, action: TabAction): TabState => {
           session.revision === action.expectedRevision,
       );
       if (!target || target.source_id !== action.sourceId) return state;
-      if (target.image_document) {
+      if (target.image_document || target.renderer.id === 'docx') {
         if (target.source_state === 'unavailable') return state;
         const unavailable = {
           ...target,
           revision: target.revision + 1,
           source_state: 'unavailable' as const,
-          image_document: {
-            ...target.image_document,
-            descriptor: null,
-            metadata: null,
-            family_state: null,
-            selection: null,
-            status: 'failed' as const,
-          },
+          image_document: target.image_document
+            ? {
+                ...target.image_document,
+                descriptor: null,
+                metadata: null,
+                family_state: null,
+                selection: null,
+                status: 'failed' as const,
+              }
+            : null,
           metadata: undefined,
         };
         return {

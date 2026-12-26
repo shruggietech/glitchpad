@@ -35,7 +35,7 @@ export interface MetadataCatalogEntry {
   value_kind: MetadataValueKind;
   sensitivity: MetadataSensitivity;
   copy_policy: MetadataCopyPolicy;
-  applies: 'all' | 'text' | 'markdown' | 'mermaid' | 'image' | 'pdf';
+  applies: 'all' | 'text' | 'markdown' | 'mermaid' | 'image' | 'pdf' | 'docx';
 }
 
 export interface MetadataFact {
@@ -89,6 +89,45 @@ const entry = (
 });
 
 export const METADATA_CATALOG: readonly MetadataCatalogEntry[] = [
+  entry('docx.format', 'content', 'Word format', 'text', 'docx'),
+  entry('docx.parser', 'renderer', 'Word reader', 'text', 'docx'),
+  entry('docx.parts', 'content', 'Package parts', 'integer', 'docx'),
+  entry('docx.relationships', 'content', 'Relationships', 'integer', 'docx'),
+  entry('docx.media', 'content', 'Media parts', 'integer', 'docx'),
+  entry('docx.headings', 'content', 'Headings', 'integer', 'docx'),
+  entry('docx.tables', 'content', 'Tables', 'integer', 'docx'),
+  entry('docx.notes', 'content', 'Notes', 'integer', 'docx'),
+  entry('docx.omitted', 'content', 'Omissions and warnings', 'integer', 'docx'),
+  entry('docx.comments', 'content', 'Contains comments', 'boolean', 'docx'),
+  entry(
+    'docx.changes',
+    'content',
+    'Contains tracked changes',
+    'boolean',
+    'docx',
+  ),
+  ...Array.from({ length: 64 }, (_, i) =>
+    entry(
+      'docx.property_' + i,
+      'embedded',
+      'Document property ' + (i + 1),
+      'text',
+      'docx',
+      'sensitive',
+      'explicit_confirmation',
+    ),
+  ),
+  ...Array.from({ length: 32 }, (_, i) =>
+    entry(
+      'docx.omission_' + i,
+      'renderer',
+      'Report item ' + (i + 1),
+      'text',
+      'docx',
+      'sensitive',
+      'explicit_confirmation',
+    ),
+  ),
   entry(
     'pdf.inspection_status',
     'renderer',
@@ -528,7 +567,11 @@ export const projectSessionMetadata = (
 ): MetadataSnapshot => {
   const facts = new Map<string, MetadataFact>();
   for (const item of METADATA_CATALOG) {
-    if (appliesTo(item, session))
+    if (
+      appliesTo(item, session) &&
+      !item.key.startsWith('docx.property_') &&
+      !item.key.startsWith('docx.omission_')
+    )
       facts.set(item.key, missing(item.key, producerFor(item.key), session));
   }
   const put = (fact: MetadataFact) => facts.set(fact.key, fact);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkDocxReader } from './check-docx-reader.mjs';
 import { checkDocumentRecovery } from './check-document-recovery.mjs';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -625,6 +626,15 @@ export async function checkAppLayout({
     'recovery',
   ];
   try {
+    const office =
+      !legacy && !onlyProfile && !onlyGroup
+        ? await checkDocxReader(
+            browser,
+            origin,
+            require.resolve('axe-core/axe.min.js'),
+            receiptPath ? join(dirname(receiptPath), 'docx-reader') : '',
+          )
+        : [];
     const recovery =
       !legacy && !onlyProfile && !onlyGroup
         ? await checkDocumentRecovery(
@@ -2757,6 +2767,7 @@ export async function checkAppLayout({
       cases,
       failures,
       contrast: audited,
+      docx_reader: office,
       document_recovery: recovery,
       limits: [
         'Native/clipboard/storage sources are synthetic boundaries; no APK, AndroidIME, predictiveBack, screenreader or installed-package proof.',

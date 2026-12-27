@@ -197,8 +197,8 @@ function receipt(
 test('repository Linux package configuration is internally consistent', async () => {
   assert.deepEqual(await checkLinuxConfiguration(repositoryRoot), {
     artifactCount: 2,
-    capabilityCount: 33,
-    mimeTypeCount: 22,
+    capabilityCount: 34,
+    mimeTypeCount: 23,
   });
 });
 

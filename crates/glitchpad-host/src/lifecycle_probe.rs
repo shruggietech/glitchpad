@@ -238,13 +238,10 @@ pub fn consume_desktop_markdown_failure_probe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temporary_root() -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock must follow the Unix epoch")
-            .as_nanos();
+        // Parallel hosted tests can observe the same clock tick.
+        let nonce = uuid::Uuid::new_v4();
         std::env::temp_dir().join(format!("glitchpad-lifecycle-probe-{nonce}"))
     }
 
@@ -889,21 +886,22 @@ pub(crate) fn record_desktop_pdf_probe(
     Ok(())
 }
 
-/// Requests actual running-instance delivery of the fixed PDF or DOCX fixture.
+/// Requests running-instance delivery of a fixed PDF, DOCX or ODT fixture.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn request_desktop_pdf_probe_switch(
-    docx: bool,
+    format: String,
     state: tauri::State<'_, LifecycleProbeState>,
 ) -> Result<(), CoreError> {
     let root = state.pdf_probe_root()?.ok_or_else(workflow_error)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(root.join(if docx {
-            "docx-switch-request.marker"
-        } else {
-            "pdf-switch-request.marker"
+        .open(root.join(match format.as_str() {
+            "pdf" => "pdf-switch-request.marker",
+            "docx" => "docx-switch-request.marker",
+            "odt" => "odt-switch-request.marker",
+            _ => return Err(workflow_error()),
         }))
         .map_err(|_| workflow_error())?;
     file.write_all(b"requested\n")

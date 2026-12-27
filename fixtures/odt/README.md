@@ -1,0 +1,10 @@
+# OpenDocument Text qualification corpus
+
+Glitchpad contributors created these synthetic documents under [Apache-2.0](../../LICENSE). The one-pixel PNG comes from the project's original DOCX test data. The [OpenDocument 1.4 specification](https://docs.oasis-open.org/office/OpenDocument/v1.4/) supplies the package and XML vocabulary. The fixtures exercise the [declared reader subset](../../specs/056-odt-viewer-foundation/contracts/odt.md) and do not establish schema certification, application export coverage or page-layout fidelity.
+
+- `native/reader.odt` is the 2,566-byte installed-reader input. SHA-256 is `c9ddb6eea3f0660bbbf82e8b95b61fdd5b1f9d4e42e0bfe452b92521dfea9bd3`. The [Rust suite](../../crates/glitchpad-core/tests/odt.rs) checks that digest and compares the whole parsed result to the in-memory original. The browser uses the same writer and parser.
+- Package tests cover a stored first mimetype, manifest root and parts, compressed XML and an embedded picture. The common subset must yield equivalent results for version declarations 1.0 through 1.4 and aliased text namespaces on the desktop and Android policies. Version 1.5 must fail.
+- Semantic checks cover heading navigation, bookmark encoding, inherited and reset styles, mixed lists, a captioned table with repeated cells, a displayed formula result, an image, a footnote, metadata and inert settings. Additional generated cases check cyclic styles, repeated output, field text, annotations, active markup and unavailable resources.
+- The [fuzz campaign](../../fuzz/README.md) uses the native input and temporary variants. The [frontend checks](../../apps/glitchpad/src/domain/odt.test.ts) exercise the separate sanitizer, decoded image budget, stale revisions and grant loss.
+
+For deliberate regeneration, create an empty directory and set `ODT_FIXTURE_OUT` to it when running `cargo test --locked -p glitchpad-core --test odt odt_semantics`. Review `reader.odt` and `reader.json` against the expected output before replacing the pinned package. Keep private documents out of the corpus.

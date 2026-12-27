@@ -1,10 +1,10 @@
-# Glitchpad Technical Specification v0.4.0
+# Glitchpad Technical Specification v0.5.0
 
 | Field | Value |
 | --- | --- |
-| Status | Normative DOCX stable-activation release definition |
-| Specification version | 0.4.0 |
-| Product version | 0.4.0 |
+| Status | Normative ODT stable-activation release definition |
+| Specification version | 0.5.0 |
+| Product version | 0.5.0 |
 | Release class | Installable community release |
 | Audience | Maintainers, contributors, reviewers, release operators, and implementation agents |
 | Issued | 2026-08-30 |
@@ -55,7 +55,7 @@
 
 ## 1. Document Control and Authority
 
-This document is the architecture, behavior, platform, security, development, and delivery contract for Glitchpad v0.4.0 DOCX semantic viewing and stable activation. Its version MUST equal the product version. This source defines release behavior; actual publication and accepted package identities remain independently evidenced in the release receipt.
+This document is the architecture, behavior, platform, security, development, and delivery contract for Glitchpad v0.5.0 ODT semantic viewing and stable activation. Its version MUST equal the product version. This source defines release behavior; actual publication and accepted package identities remain independently evidenced in the release receipt.
 
 The root Rust workspace version is the canonical product-version authority. packaging/release/package-contract.json independently declares the target release version, tag and payload inventory. Tauri configuration, npm metadata, Android version name, this document, changelog, release tag, artifact filenames, SBOM metadata and provenance MUST agree. Automated consistency checks MUST reject mismatches.
 
@@ -89,6 +89,7 @@ flowchart TB
 | 0.3.0 | 2026-11-09 | 0.3.0 | S050 reconciles S049 PDF viewing, full conformance, measured native resource behavior and stable native acquisition; accepted staged bytes, owner merge and later publication remain separate evidence |
 | 0.3.1 | 2026-11-10 | 0.3.1 | Dependency and runtime maintenance, preserved native contracts, bounded test readiness, and fresh accepted-byte publication following PRs #265 and #267 |
 | 0.4.0 | 2026-12-26 | 0.4.0 | S053 semantic Word reading and S054 conformance, native acquisition and release preparation. |
+| 0.5.0 | 2026-12-26 | 0.5.0 | S056 OpenDocument Text reader and S057 qualification, file registration and candidate preparation. |
 
 Changes to normative released behavior require a product release and a matching specification version. Typographical corrections that do not alter meaning may be applied to the current version with a dated revision-history note and reviewed pull request.
 
@@ -157,9 +158,9 @@ Notes and rationale are non-normative. Tables labeled as matrices are normative 
 
 ## 5. Scope and Capability Status
 
-v0.4.0 adds read-only DOCX viewing to the existing PDF, image, text and Android capabilities. S053 defines the reader. S054 checks conformance (#88) and prepares native activation (#89) under #12. Source declarations become official release claims only after the release gate and publication. ODT remains planned.
+v0.5.0 adds read-only OpenDocument Text viewing alongside DOCX, PDF, images and text. S056 defines the reader. S057 qualifies the supported subset (#95) and prepares native activation (#96) under #13. Public support depends on release verification and publication.
 
-| Format family | Examples | v0.4.0 status | First release | Capabilities | Fidelity boundary |
+| Format family | Examples | v0.5.0 status | First release | Capabilities | Fidelity boundary |
 | --- | --- | --- | --- | --- | --- |
 | Markdown | `.md`, `.markdown` | Stable | v0.1.0 | View, edit, save, search, navigate, inspect, print | CommonMark, GFM, footnotes, independently bounded fenced Mermaid blocks |
 | Mermaid diagrams | `.mmd`, `.mermaid` | Stable | v0.1.0 | View, edit, save, search, zoom, pan, inspect | Local strict rendering; no active links, callbacks, source rewriting, or generated-output export |
@@ -168,8 +169,8 @@ v0.4.0 adds read-only DOCX viewing to the existing PDF, image, text and Android 
 | Vector images | SVG | Stable | v0.2.0 | View, zoom, inspect | Script-free, remote-resource-free rendering |
 | Icon containers | ICO | Stable | v0.2.0 | View, inspect entries, export selected entry | Every embedded entry listed independently |
 | PDF | `.pdf` | Stable | v0.3.0 | View, search, outline navigation, zoom, rotate, print, inspect | Viewing only; no JavaScript, forms submission, or editing |
-| Office Open XML | `.docx` | Stable release target | v0.4.0 | View, heading navigation, search, inspect | Semantic readability, not page-perfect layout |
-| OpenDocument Text | `.odt` | Planned | v0.5.0 | View, heading navigation, search, inspect | Semantic readability, not office-suite fidelity |
+| Office Open XML | `.docx` | Stable | v0.4.0 | View, heading navigation, search, inspect | Semantic readability, not page-perfect layout |
+| OpenDocument Text | `.odt` | Stable release target | v0.5.0 | View, heading navigation, search, inspect | Semantic readability, not office-suite fidelity |
 | Other binary | Executables, archives, unknown containers | Unsupported | None | Inspect basic host and detection facts | No hex editor or archive browser |
 
 File dialogs, Android intent filters, desktop file associations, website copy, README claims, and release notes MUST be generated from or checked against the released matrix. Planned rows MUST NOT appear as supported associations.
@@ -515,7 +516,9 @@ DOCX support activates in v0.4.0. A dedicated worker checks the ZIP directory, p
 
 The DOCX reader limits each XML part to 12 MiB, XML depth to 64 and the total element count to 100,000. The conversion input is limited to 48 MiB. At most 128 images reach native decoding within a 4 MiB individual and 24 MiB aggregate input budget. Unsupported or oversized pictures keep an omission and available alternative text. A source change, revoked grant or cancellation invalidates the pending read. No field evaluation, external part fetch, macro execution or Word editing is supported.
 
-ODT support is planned for v0.5.0. A bounded Rust parser reads the OASIS OpenDocument 1.4 package structure with `zip` and `quick-xml`, validates required package entries, and emits the same semantic document tree used by the office presentation layer. Supported content includes headings, paragraphs, lists, tables, hyperlinks, notes, inline images, basic text styles, and document metadata.
+ODT viewing targets the OpenDocument 1.4 Text subset in v0.5.0. A bounded Rust parser checks the OASIS package structure with `zip` and `quick-xml`, validates required package entries, and emits the same semantic document tree used by the office presentation layer. Supported content includes headings, paragraphs, lists, tables, hyperlinks, notes, inline images, basic text styles, and document metadata.
+
+The reader accepts the common subset of versions 1.0 through 1.4 with OASIS namespaces. The first entry must be the stored Text mimetype. The manifest must declare the root and content.xml. Each UTF-8 XML part is limited to 12 MiB, with a document budget of 100,000 elements, depth 48, 20 style-parent hops, 20,000 logical table cells and 4 MiB of charged output text. External images are omitted. Formulas, macros, scripts and embedded programs never execute. Only explicit user actions can request navigation through the link confirmation flow.
 
 The fidelity promise for both formats is semantic readability. Pagination, exact font substitution, line wrapping, floating-object placement, tracked changes, comments workflows, fields, formulas, charts, macros, scripts, embedded executables, external resources, and editing are not promised. Unsupported constructs produce a per-document report rather than disappearing silently.
 
@@ -525,7 +528,7 @@ Office containers are limited to 128 MiB compressed input, 10,000 entries, 512 M
 
 Document tools exposes Document details. Phone task surfaces are modal; an explicitly wide inspector may be nonmodal. The inspector remains dismissible, retains current-document identity and restores the valid opener or completion handoff. Closing it restores document space and cancels its owned checksum work.
 
-DOCX details distinguish embedded properties from derived package counts and the reader’s per-part omissions. Custom properties and internal part names stay out of bulk copy.
+DOCX details distinguish embedded properties from derived package counts and the reader’s per-part omissions. Custom properties and internal part names stay out of bulk copy. ODT inspection distinguishes declared properties and inert view settings from derived structure, version, styles and bounded omission categories. Stale revisions cannot contribute to the active inspector.
 
 Facts are grouped as Source, Content, Embedded, Derived, and Renderer. Every fact includes a typed value, source, availability, unit, sensitivity, and copy policy. The interface shows `Not provided`, `Unsupported`, `Redacted`, `Pending`, or a stable error instead of inventing a value.
 
@@ -557,16 +560,16 @@ The initial language is US English. All user-visible strings, dates, units, plur
 
 ## 24. Platform Strategy
 
-All four target families are Tier 1 targets for v0.4.0. Support for an actual release requires its identified artifact, native build host, shared suite, adapter tests, installation/core-flow evidence, version/licensing evidence and declared baseline. A source build or historical package does not establish current runtime qualification.
+All four target families are Tier 1 targets for v0.5.0. Support for an actual release requires its identified artifact, native build host, shared suite, adapter tests, installation/core-flow evidence, version/licensing evidence and declared baseline. A source build or historical package does not establish current runtime qualification.
 
-| Platform | Runtime baseline | Architectures | v0.4.0 artifact forms | Native WebView |
+| Platform | Runtime baseline | Architectures | v0.5.0 artifact forms | Native WebView |
 | --- | --- | --- | --- | --- |
 | Windows | Windows 11 | x86_64 | NSIS installer, portable ZIP | WebView2 Evergreen |
 | macOS | macOS 13+ | arm64 and x86_64 universal | Ad-hoc-signed application in a non-notarized DMG | WKWebView |
 | Linux | glibc baseline built on Ubuntu 22.04 | x86_64 | AppImage, Debian package | WebKitGTK 4.1 |
 | Android | Android 7.0+, min API 24, target API 36 | arm64-v8a and x86_64 required; universal package | Universal APK, split ARM64 APK, AAB | Android System WebView |
 
-All four platforms declare DOCX as a viewing format. The packaged reader must show a licensed fixture with a visible heading, table, image and linked notes, move focus by heading and find both repeated terms while preserving the original bytes. The Windows, macOS and Linux packages declare a Viewer role. Android resolves the specific WordprocessingML document MIME through provider grants. ODT remains unregistered.
+All four platforms declare DOCX and ODT as viewing formats. The packaged reader must show a licensed fixture with a visible heading, table, image and linked notes, move focus by heading and find both repeated terms while preserving the original bytes. The Windows, macOS and Linux packages declare a Viewer role. Android resolves the specific WordprocessingML and OpenDocument Text media types through provider grants. The ODT type is `application/vnd.oasis.opendocument.text`. A type declaration alone cannot validate the package.
 
 Windows file associations and command-line delivery route to the running instance. macOS handles open-document application events. Linux follows freedesktop MIME registration and desktop-entry conventions. Android registers only released format MIME types and extensions and accepts view/open/share intents according to provider grants. `.mmd` and `.mermaid` associations and intent filters activate only when the standalone Mermaid capability reaches stable status on the complete Tier 1 matrix.
 
@@ -611,7 +614,7 @@ Performance tests use small, medium, boundary, and hostile fixtures with stable 
 
 ## 27. Configuration, Persistence, and Diagnostics
 
-The v0.4.0 preference schema contains theme, editor font family and size, wrapping, tab width, Markdown default mode and explicit language overrides. Current values, validation, scope and completion are exposed. Numeric drafts validate before commit, font fallback is explicit, default changes preserve current unsaved Markdown, and reset applies only its declared scope. Account, synchronization, workspace, telemetry, remote-resource, plugin and recent-file settings remain absent.
+The v0.5.0 preference schema contains theme, editor font family and size, wrapping, tab width, Markdown default mode and explicit language overrides. Current values, validation, scope and completion are exposed. Numeric drafts validate before commit, font fallback is explicit, default changes preserve current unsaved Markdown, and reset applies only its declared scope. Account, synchronization, workspace, telemetry, remote-resource, plugin and recent-file settings remain absent.
 
 Preferences are schema-versioned JSON in the platform application-config directory. Writes are atomic. A migration is deterministic and covered by fixtures; an unreadable future schema is preserved and reported instead of overwritten.
 
@@ -763,19 +766,19 @@ Windows publishes an unsigned x86_64 NSIS current-user installer and portable ZI
 
 Desktop packages register only stable editable/viewable formats from the release matrix. Android intent filters follow the same rule. Uninstall removes application binaries and registered associations while preserving user-created documents; platform conventions decide whether preferences and recovery data remain, and the uninstaller must disclose any removal option.
 
-v0.4.0 has no in-app updater. Direct-distribution users obtain community releases through the project release channel. A future updater requires a separately approved specification and corresponding integrity, rollback, offline and recovery evidence.
+v0.5.0 has no in-app updater. Direct-distribution users obtain community releases through the project release channel. A future updater requires a separately approved specification and corresponding integrity, rollback, offline and recovery evidence.
 
 No artifact is release-eligible without its declared trust state, checksum, SBOM, provenance, license notices, source revision, version and applicable runtime evidence. Windows remains unsigned, macOS ad-hoc signed/non-notarized, Linux repository-attested and Android stable-project-key signed. Staged signing eligibility remains unpublished. Existing physical-device/manual-screen-reader/reference-hardware owner waivers remain in force; unrun manual macOS/Linux GUI and VoiceOver rows remain literal, with #66 and #239 separately tracked. Original incident bytes/APK hash/trace are unavailable, so exact original incident replay is not claimed.
 
 ## 33. Release and Versioning Process
 
-Glitchpad follows semantic versioning. Before 1.0.0, minor releases may change unstable behavior, while save integrity, source privacy, licensing and release-evidence guarantees remain commitments. Patch releases contain compatible fixes and documentation reconciliation. v0.0.0 is the foundation, v0.1.0 the first binary release, v0.1.1-v0.1.4 its corrective successors, v0.2.0 activates images and v0.2.1 reconciles S046/S047 product recovery and v0.3.0 activates PDF viewing through S049/S050.
+Glitchpad follows semantic versioning. Before 1.0.0, minor releases may change unstable behavior, while save integrity, source privacy, licensing and release-evidence guarantees remain commitments. Patch releases contain compatible fixes and documentation reconciliation. v0.0.0 is the foundation, v0.1.0 the first binary release, v0.1.1-v0.1.4 its corrective successors, v0.2.0 activates images and v0.2.1 reconciles S046/S047 product recovery and v0.3.0 activates PDF viewing through S049/S050. The v0.3.1 maintenance release precedes DOCX in v0.4.0 and ODT in v0.5.0.
 
 Every change reaches the default branch through a reviewed pull request with a green aggregate gate. Changelog entries are contributed as fragments to avoid concurrent edits. The release operator assembles fragments, performs the documentation pass, updates the canonical product version and mirrors, reviews generated notices, commits the release, and pushes `vX.Y.Z`.
 
 Release preparation stages the exact declared payloads and trust metadata before native qualification. The owner reviews one source/package-bound handoff; PR readiness is separate from merge, tagging, signed release operation, publication and public/installed verification. A later owner-authorized annotated tag identifies the accepted candidate SHA and validated staging inputs. The publisher downloads those immutable accepted artifact IDs, verifies their source/digests/native receipts and assembles the release without rebuilding payloads. A squash merge may establish equal contents but cannot relabel package source identity. Changed bytes require fresh qualification.
 
-The prepared machine-readable documentation pass records its target/prior versions, reviewed S049/S050 scope, sections/claims/platform/security/tooling changes, fragments and UTC preparation time. Owner approval is pending at preparation with no invented actor. Accepted staging binds the receipt digest and PR identity. Later tag publication verifies the actual merged PR, accepted-source/merge-commit tree agreement and merge ancestry, preserving the observed actor/time in an external receipt. Unrelated later main changes do not replace the accepted merge evidence or compiled source identity.
+The prepared machine-readable documentation pass records its target/prior versions, reviewed S056/S057 scope, sections/claims/platform/security/tooling changes, fragments and UTC preparation time. Owner approval is pending at preparation with no invented actor. Accepted staging binds the receipt digest and PR identity. Later tag publication verifies the actual merged PR, accepted-source/merge-commit tree agreement and merge ancestry, preserving the observed actor/time in an external receipt. Unrelated later main changes do not replace the accepted merge evidence or compiled source identity.
 
 ```mermaid
 flowchart TB

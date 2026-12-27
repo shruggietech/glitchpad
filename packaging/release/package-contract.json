@@ -1,17 +1,17 @@
 {
   "schema_version": 1,
-  "version": "0.4.0",
-  "tag": "v0.4.0",
+  "version": "0.5.0",
+  "tag": "v0.5.0",
   "repository": "shruggietech/glitchpad",
   "artifacts": [
-    "glitchpad-0.4.0-windows-x86_64-setup.exe",
-    "glitchpad-0.4.0-windows-x86_64.zip",
-    "glitchpad-0.4.0-macos-universal.dmg",
-    "glitchpad-0.4.0-linux-x86_64.AppImage",
-    "glitchpad-0.4.0-linux-x86_64.deb",
-    "glitchpad-0.4.0-android-universal.apk",
-    "glitchpad-0.4.0-android-arm64.apk",
-    "glitchpad-0.4.0-android-universal.aab"
+    "glitchpad-0.5.0-windows-x86_64-setup.exe",
+    "glitchpad-0.5.0-windows-x86_64.zip",
+    "glitchpad-0.5.0-macos-universal.dmg",
+    "glitchpad-0.5.0-linux-x86_64.AppImage",
+    "glitchpad-0.5.0-linux-x86_64.deb",
+    "glitchpad-0.5.0-android-universal.apk",
+    "glitchpad-0.5.0-android-arm64.apk",
+    "glitchpad-0.5.0-android-universal.aab"
   ],
   "trust_states": {
     "windows": "unsigned_community",
@@ -88,10 +88,10 @@
     "accepted-input-receipt.json"
   ],
   "release_scope": {
-    "capability": "docx",
-    "slices": ["S053", "S054"],
-    "issues": [88, 89, 12],
-    "prior_version": "0.3.1",
-    "documentation_pass": "docs/releases/v0.4.0-documentation-pass.json"
+    "capability": "odt",
+    "slices": ["S056", "S057"],
+    "issues": [95, 96, 13],
+    "prior_version": "0.4.0",
+    "documentation_pass": "docs/releases/v0.5.0-documentation-pass.json"
   }
 }

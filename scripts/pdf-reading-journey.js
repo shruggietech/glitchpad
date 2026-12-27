@@ -297,10 +297,14 @@ window.runGlitchpadPdfReadingJourney = async function () {
 };
 
 // Same semantic checks in WebView2, WKWebView, WebKitGTK and Android WebView.
-window.runGlitchpadDocxReadingJourney = async function () {
-  var start = Date.now();
+// Both readers share the document surface. Match the active format before
+// inspecting the article so a previous tab cannot satisfy the next delivery.
+window.runGlitchpadOfficeReadingJourney = async function (format) {
+  var odt = format === 'odt';
+  var readerLabel = odt ? 'OpenDocument Text reader' : 'Word reader';
+  var start = performance.now();
   async function until(test, label) {
-    while (Date.now() - start < 45000) {
+    while (performance.now() - start < 45000) {
       var value = test();
       if (value) return value;
       await new Promise(function (done) {
@@ -308,22 +312,26 @@ window.runGlitchpadDocxReadingJourney = async function () {
       });
     }
     throw Error(
-      'DOCX ' + label + ' timed out: ' + document.body.innerText.slice(0, 350),
+      format +
+        ' ' +
+        label +
+        ' timed out: ' +
+        document.body.innerText.slice(0, 350),
     );
   }
   function get(selector) {
     return document.querySelector(selector);
   }
-  var page = await until(function () {
-    var article = get('.docx-page'),
-      image = get('.docx-page img');
-    return article && image && image.naturalWidth === 1 && article;
+  var reader = await until(function () {
+    var root = get('.docx-reader[aria-label="' + readerLabel + '"]');
+    var image = root && root.querySelector('.docx-page img');
+    return image && image.naturalWidth === 1 && root;
   }, 'image and article');
-  var reader = get('.docx-reader'),
-    heading = page.querySelector('h1');
+  var page = reader.querySelector('.docx-page');
+  var heading = page.querySelector(odt ? 'h2' : 'h1');
   var box = heading.getBoundingClientRect();
   if (
-    heading.textContent !== 'Field notes Ω' ||
+    heading.textContent !== (odt ? 'Chapter' : 'Field notes Ω') ||
     box.width <= 0 ||
     box.height <= 0 ||
     box.right <= 0 ||
@@ -331,16 +339,39 @@ window.runGlitchpadDocxReadingJourney = async function () {
     box.top >= innerHeight ||
     box.bottom <= 0 ||
     reader.scrollWidth > reader.clientWidth + 1 ||
+    page.querySelector('script,iframe,object,embed,form')
+  )
+    throw Error(format + ' layout or semantic content mismatch');
+  if (odt) {
+    if (
+      page.querySelector('strong').textContent !== 'this' ||
+      !page.querySelector('ul > li > ol > li > ul') ||
+      page.querySelector('caption').textContent !== 'Figures' ||
+      page.querySelector('th').colSpan !== 2 ||
+      !page.textContent.includes('Note body') ||
+      page.textContent.includes('of:=1+1')
+    )
+      throw Error('ODT style, structure or formula mismatch');
+  } else if (
     page.querySelector('th').textContent !== 'Tree' ||
     !page.textContent.includes('Field source') ||
     !page.textContent.includes('Final note') ||
     !page.textContent.includes('After equation') ||
-    page.textContent.includes('INERT') ||
-    page.querySelector('script,iframe,object,embed,form')
+    page.textContent.includes('INERT')
   )
-    throw Error('DOCX layout or semantic content mismatch');
-  var visible = Date.now() - start;
-  get('.docx-bar button:nth-child(2)').click();
+    throw Error('DOCX semantic content mismatch');
+  var visible = Math.ceil(performance.now() - start);
+  if (odt) {
+    page.querySelector('sup a').click();
+    await until(function () {
+      return document.activeElement.id === 'odt-note-1';
+    }, 'follow note');
+    page.querySelector(':scope section a').click();
+    await until(function () {
+      return document.activeElement.id === 'odt-ref-1';
+    }, 'return to note reference');
+  }
+  reader.querySelector('.docx-bar button:nth-child(2)').click();
   var select = await until(function () {
     return get('.docx-task select');
   }, 'outline');
@@ -349,13 +380,13 @@ window.runGlitchpadDocxReadingJourney = async function () {
   await until(function () {
     return document.activeElement === heading;
   }, 'heading focus');
-  get('.docx-bar button:first-child').click();
+  reader.querySelector('.docx-bar button:first-child').click();
   var field = await until(function () {
     return get('.docx-task input');
   }, 'find');
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(
     field,
-    'Birch',
+    odt ? 'Find' : 'Birch',
   );
   field.dispatchEvent(new Event('input', { bubbles: true }));
   for (var i = 1; i <= 2; i++) {
@@ -365,7 +396,7 @@ window.runGlitchpadDocxReadingJourney = async function () {
       return status && status.textContent === i + ' of 2';
     }, 'find result ' + i);
   }
-  return {
+  var proof = {
     semantic: true,
     image: true,
     heading_focus: true,
@@ -374,4 +405,32 @@ window.runGlitchpadDocxReadingJourney = async function () {
     heading_height: box.height,
     visible_ms: visible,
   };
+  if (odt) {
+    proof.note_return = true;
+    reader.querySelector('.docx-task > button:last-child').click();
+    await until(function () {
+      return !reader.querySelector('.docx-task');
+    }, 'close search');
+    reader.querySelector('.docx-bar button:last-child').click();
+    await until(function () {
+      var facts = Array.from(document.querySelectorAll('.metadata-value')).map(
+        function (item) {
+          return item.textContent;
+        },
+      );
+      return ['OpenDocument subset 1', 'Example <test>', 'Formula'].every(
+        function (value) {
+          return facts.some(function (fact) {
+            return fact.includes(value);
+          });
+        },
+      );
+    }, 'properties and omission report');
+    proof.metadata = true;
+    get('button[aria-label="Close File information"]').click();
+    await until(function () {
+      return !get('.file-info-task');
+    }, 'close file information');
+  }
+  return proof;
 };

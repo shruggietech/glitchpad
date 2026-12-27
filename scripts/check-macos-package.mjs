@@ -282,7 +282,7 @@ export async function checkMacosConfiguration(
     tauri.bundle.fileAssociations.some(
       ({ role, ext }) =>
         role !==
-        (['image', 'pdf', 'docx'].includes(
+        (['image', 'pdf', 'docx', 'odt'].includes(
           capabilities.families.find((f) => f.extensions.includes(ext[0]))
             ?.renderer,
         )

@@ -262,3 +262,101 @@ it('keeps sensitive properties bounded on a maximum entry count report', () => {
   expect(merged.facts.some((f) => f.key.startsWith('docx.'))).toBe(false);
   expect(bulkCopyText(merged)).not.toContain('sensitive-');
 });
+
+it('retains link labels while stripping active attributes and rejected targets', async () => {
+  const targets = [
+    'file:///tmp/example',
+    'data:text/plain,hidden',
+    'javascript:alert(1)',
+    '//example.org/path',
+    'https://example.org/%00',
+    'https://example.org/%ff',
+    'https://example.org/' + 'a'.repeat(2048),
+    '../untrusted',
+  ];
+  const children = targets.map((dataMarkdownTarget, index) => ({
+    type: 'element',
+    tagName: 'a',
+    properties: {
+      dataMarkdownTarget,
+      href: 'https://example.org/automatic',
+      onClick: 'alert(1)',
+      style: 'display:none',
+    },
+    children: [{ type: 'text', value: 'field-' + index }],
+  }));
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({
+      tree: { type: 'root', children },
+      report: reportFor(3),
+      media: [],
+    })
+    .mockResolvedValueOnce({
+      status: 'match',
+      current: revision,
+      source_id: session.source_id,
+    });
+  const result = await openOffice(session, new AbortController().signal);
+  try {
+    expect(result.tree.children).toEqual(
+      targets.map((_, index) => ({
+        type: 'element',
+        tagName: 'a',
+        properties: {},
+        children: [{ type: 'text', value: 'field-' + index }],
+      })),
+    );
+    expect(result.report.omissions).toContainEqual({
+      category: 'Blocked link',
+      part: 'document',
+      count: targets.length,
+    });
+    expect(invoke).toHaveBeenCalledTimes(2);
+  } finally {
+    result.dispose();
+  }
+});
+
+it('honors the Android image budget and disposes provisional media on grant loss', async () => {
+  const grant = {
+    ...session,
+    source: { ...descriptor, kind: 'document_uri' as const },
+  };
+  const createObjectURL = vi.fn(() => 'blob:provisional');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+  // Native replies carry PNG dimensions. Spend the entire 32 MiB Android
+  // allowance on the first surface without allocating a real device surface.
+  const header = new DataView(new ArrayBuffer(24));
+  header.setUint32(0, 0x89504e47);
+  header.setUint32(16, 4096);
+  header.setUint32(20, 2048);
+  const call = vi.mocked(invoke);
+  const report = reportFor(3);
+  call
+    .mockResolvedValueOnce({
+      tree: { type: 'root', children: [] },
+      report,
+      media: ['AQ==', 'Ag=='],
+    })
+    .mockResolvedValueOnce(header.buffer)
+    .mockResolvedValueOnce({
+      source_id: session.source_id,
+      status: 'permission_revoked',
+    });
+  await expect(openOffice(grant, new AbortController().signal)).rejects.toThrow(
+    'changed',
+  );
+  expect(call.mock.calls.map(([command]) => command)).toEqual([
+    'parse_odt_source',
+    'render_office_image',
+    'revalidate_android_source',
+  ]);
+  expect(report.omissions).toContainEqual({
+    category: 'Image unavailable or over budget',
+    part: 'document',
+    count: 1,
+  });
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:provisional');
+});

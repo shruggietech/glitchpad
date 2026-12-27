@@ -11,6 +11,14 @@ test('actual release rehearsal is manual, read-only and consumes accepted bytes'
   assert.equal(validateAcceptedRehearsal(source), true));
 for (const [name, change] of [
   [
+    'stale archive label',
+    (w) => {
+      w.jobs.rehearse.steps.find((step) =>
+        step.uses?.startsWith('actions/upload-artifact@'),
+      ).with.name = 'v040-accepted-byte-rehearsal';
+    },
+  ],
+  [
     'automatic execution',
     (w) => {
       w.jobs.rehearse.if = 'always()';

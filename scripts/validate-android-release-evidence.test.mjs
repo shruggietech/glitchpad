@@ -47,6 +47,9 @@ const wordSha = sha(
     new URL('../fixtures/docx/native/word-2013.docx', import.meta.url),
   ),
 );
+const odtSha = sha(
+  await readFile(new URL('../fixtures/odt/native/reader.odt', import.meta.url)),
+);
 const printedPdf = Buffer.from(
   '%PDF-1.7\n' + 'fixture '.repeat(30) + '\n%%EOF\n',
 );
@@ -120,6 +123,22 @@ function row(caseId) {
         search_matches: 2,
         heading_height: 25,
         viewport_width: 360,
+      },
+      odt: {
+        fixture_sha256: odtSha,
+        semantic: true,
+        heading_focus: true,
+        image: true,
+        metadata: true,
+        note_return: true,
+        source_unchanged: true,
+        search_matches: 2,
+        heading_height: 25,
+        viewport_width: 360,
+        visible_ms: 28,
+        delivery: 'resolved_view',
+        journey_ms: 160,
+        process_bytes: [1000, 1500],
       },
       fixture_sha256: pdfFixtureSha,
       cold_resolved_view: true,
@@ -319,6 +338,8 @@ async function fixture(mode = 'full') {
       if (caseId === 'pdf') {
         receipt.observations.docx.screenshot_sha256 = sha(png);
         await writeFile(join(path, 's054-docx.png'), png);
+        receipt.observations.odt.screenshot_sha256 = sha(png);
+        await writeFile(join(path, 's057-odt.png'), png);
       }
       const bytes = Buffer.from(JSON.stringify(receipt));
       await writeFile(join(path, 's048-' + caseId + '.json'), bytes);
@@ -461,6 +482,46 @@ test('PDF is mandatory in full release campaigns', () => {
     () => validateReleaseRow(missing, { ...expected, caseId: 'pdf' }),
     /DOCX/u,
   );
+});
+
+test('ODT delivery, semantic interactions and process observations are mandatory', () => {
+  for (const mutate of [
+    (proof) => delete proof.odt,
+    (proof) => (proof.odt.fixture_sha256 = wordSha),
+    (proof) => (proof.odt.metadata = false),
+    (proof) => (proof.odt.image = false),
+    (proof) => (proof.odt.heading_focus = false),
+    (proof) => (proof.odt.note_return = false),
+    (proof) => (proof.odt.source_unchanged = false),
+    (proof) => (proof.odt.search_matches = 1),
+    (proof) => (proof.odt.delivery = 'running_instance'),
+    (proof) => (proof.odt.process_bytes = [0, 12]),
+    (proof) => (proof.odt.visible_ms = -1),
+    (proof) => (proof.odt.journey_ms = null),
+  ]) {
+    const changed = row('pdf');
+    mutate(changed.observations);
+    assert.throws(
+      () => validateReleaseRow(changed, { ...expected, caseId: 'pdf' }),
+      /ODT/u,
+    );
+  }
+});
+
+test('ODT release evidence binds the captured screenshot bytes', async () => {
+  const input = await fixture('pdf');
+  try {
+    await writeFile(
+      join(input.directory, 'pdf-attempt-1', 's057-odt.png'),
+      Buffer.from('89504e470d0a1a0a00ff', 'hex'),
+    );
+    await assert.rejects(
+      validateReleaseDirectory({ ...input, mode: 'pdf' }),
+      /ODT screenshot/u,
+    );
+  } finally {
+    await rm(input.directory, { recursive: true, force: true });
+  }
 });
 
 test('PDF release rows reject false worker, fixture, input, cache, print and disposal facts', () => {

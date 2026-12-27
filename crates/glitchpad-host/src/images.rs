@@ -12,7 +12,8 @@ use glitchpad_core::images::{
 use glitchpad_core::source::{ExternalRevision, SourceId};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 use tauri::Manager;
 
 #[derive(Clone)]
@@ -40,6 +41,7 @@ struct SelectedIcon {
 #[derive(Clone, Default)]
 pub struct ImageRenderHost {
     active: Arc<Mutex<Option<ActiveImageRequest>>>,
+    idle: Arc<Condvar>,
     pending_cancellations: Arc<Mutex<std::collections::VecDeque<(SourceId, String)>>>,
     retained: Arc<Mutex<Option<RetainedAnimation>>>,
     selected_icon: Arc<Mutex<Option<(SelectedIcon, String)>>>,
@@ -54,6 +56,7 @@ impl Drop for ImagePermit {
     fn drop(&mut self) {
         if let Ok(mut active) = self.host.active.lock() {
             *active = None;
+            self.host.idle.notify_all();
         }
     }
 }
@@ -68,6 +71,22 @@ fn unavailable(message: &str) -> CoreError {
 
 impl ImageRenderHost {
     fn begin(&self, source: &SourceId, request: &str) -> Result<ImagePermit, CoreError> {
+        self.admit(source, request, Duration::ZERO)
+    }
+
+    // A remounted reader can arrive while its cancelled predecessor is still
+    // unwinding. Only wait on a blocking worker, never release the old permit
+    // early, and check queued cancellations under the lock after waking.
+    fn begin_office(&self, source: &SourceId, request: &str) -> Result<ImagePermit, CoreError> {
+        self.admit(source, request, Duration::from_secs(2))
+    }
+
+    fn admit(
+        &self,
+        source: &SourceId,
+        request: &str,
+        wait: Duration,
+    ) -> Result<ImagePermit, CoreError> {
         if source.0.len() > 64 || request.len() != 36 || uuid::Uuid::parse_str(request).is_err() {
             return Err(safe(
                 CoreErrorCategory::InvalidInput,
@@ -79,6 +98,13 @@ impl ImageRenderHost {
             .active
             .lock()
             .map_err(|_| unavailable("Image rendering is unavailable"))?;
+        if !wait.is_zero() && active.is_some() {
+            active = self
+                .idle
+                .wait_timeout_while(active, wait, |slot| slot.is_some())
+                .map_err(|_| unavailable("Image rendering is unavailable"))?
+                .0;
+        }
         let mut pending = self
             .pending_cancellations
             .lock()
@@ -416,11 +442,11 @@ pub(crate) async fn parse_odt_source(
     request_id: String,
 ) -> Result<serde_json::Value, glitchpad_core::odt::Failure> {
     use glitchpad_core::odt::{Failure, parse};
-    let permit = app
-        .state::<ImageRenderHost>()
-        .begin(&source_id, &request_id)
-        .map_err(|_| Failure::Unavailable)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let permit = app
+            .state::<ImageRenderHost>()
+            .begin_office(&source_id, &request_id)
+            .map_err(|_| Failure::Unavailable)?;
         let bytes = read_bytes(&app, &source_id, &expected_revision, &permit.cancel, false)
             .map_err(|_| Failure::Unavailable)?;
         let result = parse(&bytes, cfg!(target_os = "android"), &permit.cancel)?;
@@ -452,10 +478,10 @@ pub(crate) async fn render_office_image(
     if bytes.len() > 4 * 1024 * 1024 || remaining == 0 {
         return Err(unavailable("Embedded image exceeds the document budget"));
     }
-    let permit = app
-        .state::<ImageRenderHost>()
-        .begin(&source_id, &request_id)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let permit = app
+            .state::<ImageRenderHost>()
+            .begin_office(&source_id, &request_id)?;
         if !current_revision(&app, &source_id, &expected_revision)? {
             return Err(unavailable("Document changed"));
         }
@@ -871,6 +897,32 @@ mod tests {
             host.begin(&source, &uuid::Uuid::new_v4().to_string())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn office_remount_waits_for_release_and_honors_queued_cancellation() {
+        let host = ImageRenderHost::default();
+        let source = SourceId("opaque-source".into());
+        let old = uuid::Uuid::new_v4().to_string();
+        let next = uuid::Uuid::new_v4().to_string();
+        let permit = host.begin(&source, &old).unwrap();
+        assert!(host.cancel(&source, &old).unwrap());
+        assert!(
+            host.admit(&source, &next, Duration::from_millis(1))
+                .is_err()
+        );
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| host.begin_office(&source, &next));
+            std::thread::sleep(Duration::from_millis(30));
+            assert!(!worker.is_finished());
+            drop(permit);
+            let replacement = worker.join().unwrap().unwrap();
+            assert!(host.begin(&source, &old).is_err());
+            let cancelled = uuid::Uuid::new_v4().to_string();
+            assert!(!host.cancel(&source, &cancelled).unwrap());
+            drop(replacement);
+            assert!(host.begin_office(&source, &cancelled).is_err());
+        });
     }
 
     #[test]

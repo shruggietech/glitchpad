@@ -29,7 +29,7 @@ export function validateReleaseContract(contract) {
   targetReleaseIdentity(contract);
   const scope = contract.release_scope;
   if (
-    scope?.capability !== 'docx' ||
+    scope?.capability !== 'odt' ||
     !Array.isArray(scope.slices) ||
     scope.slices.length === 0 ||
     new Set(scope.slices).size !== scope.slices.length ||
@@ -221,6 +221,15 @@ export function validateAcceptedRehearsal(source) {
     })
   )
     throw Error('Rehearsal permissions must remain read-only');
+  const uploads = job.steps.filter((step) =>
+    step.uses?.startsWith('actions/upload-artifact@'),
+  );
+  if (
+    uploads.length !== 1 ||
+    uploads[0].with?.name !==
+      releaseIdentity.tag.replaceAll('.', '') + '-accepted-byte-rehearsal'
+  )
+    throw Error('Rehearsal archive must identify the current release');
   const commands = job.steps.map((step) => step.run ?? '').join('\n');
   if (
     !commands.includes('scripts/accepted-release-inputs.mjs') ||

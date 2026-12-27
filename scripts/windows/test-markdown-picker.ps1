@@ -58,9 +58,9 @@ $record = [ordered]@{
     installer_sha256 = (Get-FileHash -LiteralPath $Installer).Hash
     windows = [Environment]::OSVersion.Version.ToString()
     state = 'first_launch_before_repair'
-    route = 'native_picker_markdown_and_word'
+    route = 'native_picker_markdown_docx_odt'
     stage = 'launch'
-    cases = [ordered]@{ rule = 'not_run'; minimal = 'not_run'; representative = 'not_run'; word = 'not_run' }
+    cases = [ordered]@{ rule = 'not_run'; minimal = 'not_run'; representative = 'not_run'; word = 'not_run'; odt = 'not_run' }
 }
 
 function Wait-PickerStep([string] $Stage, [scriptblock] $Check) {
@@ -108,6 +108,10 @@ function Open-PickerDocument([string] $Case, [string] $Content, [string[]] $Expe
     if ($Case -eq 'word') {
         $prefix = 'Word document'
         $path = Join-Path $env:RUNNER_TEMP 'picker.docx'
+    } elseif ($Case -eq 'odt') {
+        $prefix = 'OpenDocument Text'
+        $path = Join-Path $root 'picker.odt'
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../fixtures/odt/native/reader.odt') -Destination $path
     } else {
         $prefix = 'Markdown'
         $path = Join-Path $root "$Case.md"
@@ -135,7 +139,14 @@ function Open-PickerDocument([string] $Case, [string] $Content, [string[]] $Expe
         [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, '1148'),
         [PropertyCondition]::new([AutomationElement]::ClassNameProperty, 'Edit')))
     if (![GlitchpadPicker]::EnterPath($edit.Current.NativeWindowHandle, $path)) { throw 'File name entry failed.' }
-    $open = Find-PickerElement $dialog ([AutomationElement]::AutomationIdProperty) '1'
+    # Shell list items also use ID 1. The hosted dialog exposes Open as a
+    # pane with a native handle. Posting to a zero handle can report success.
+    $open = Wait-PickerStep 'native Open control' {
+        $button = $dialog.FindFirst([TreeScope]::Descendants, [AndCondition]::new(
+            [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, '1'),
+            [PropertyCondition]::new([AutomationElement]::NameProperty, 'Open')))
+        if ($button -and $button.Current.NativeWindowHandle -ne 0 -and $button.Current.IsEnabled) { return $button }
+    }
     if (![GlitchpadPicker]::PostMessage($open.Current.NativeWindowHandle, 0xF5, 0, [IntPtr]::Zero)) { throw 'Open click failed.' }
     Wait-PickerStep "visible $Case" {
         if (Find-PickerElement $window ([AutomationElement]::NameProperty) $rawHeading) {
@@ -189,6 +200,7 @@ Second line
 '@
     Open-PickerDocument representative $sample @('Picker sample 52C', 'Café Ω', 'sampleCode', 'Result')
     Open-PickerDocument word '' @('Field notes Ω', 'Birch')
+    Open-PickerDocument odt '' @('Chapter', 'Level two')
     $record.stage = 'complete'
 } finally {
     $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Receipt -Encoding utf8NoBOM

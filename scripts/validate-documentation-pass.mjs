@@ -8,7 +8,7 @@ const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export function validatePreparedDocumentationPass(receipt, contract) {
   const scope = contract.release_scope;
   required(
-    scope?.capability === 'docx' &&
+    scope?.capability === 'odt' &&
       Array.isArray(scope.slices) &&
       scope.slices.length > 0 &&
       scope.slices.every((s) => /^S[0-9]{3}$/u.test(s)),
@@ -69,8 +69,8 @@ export function validatePreparedDocumentationPass(receipt, contract) {
     'critical specification sections missing',
   );
   required(
-    same(receipt.capability_rows_changed, ['docx']),
-    'DOCX capability change missing',
+    same(receipt.capability_rows_changed, ['odt']),
+    'ODT capability change missing',
   );
   required(
     same(receipt.platform_rows_changed, [
@@ -92,8 +92,8 @@ export function validatePreparedDocumentationPass(receipt, contract) {
     );
   required(
     same(receipt.changelog_fragments, [
-      'changelog.d/085.added.md',
-      'changelog.d/S054.md',
+      'changelog.d/092.added.md',
+      'changelog.d/S057.md',
     ]),
     'chronological fragment set mismatch',
   );

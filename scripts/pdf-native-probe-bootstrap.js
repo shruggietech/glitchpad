@@ -206,7 +206,7 @@
         ];
         await window.__TAURI_INTERNALS__.invoke(
           'request_desktop_pdf_probe_switch',
-          { docx: false },
+          { format: 'pdf' },
         );
         await wait(function () {
           return (
@@ -232,9 +232,24 @@
         proof.warm_delivery = true;
         await window.__TAURI_INTERNALS__.invoke(
           'request_desktop_pdf_probe_switch',
-          { docx: true },
+          { format: 'docx' },
         );
-        proof.docx = await window.runGlitchpadDocxReadingJourney();
+        proof.docx = await window.runGlitchpadOfficeReadingJourney('docx');
+        var beforeOdt = await window.__TAURI_INTERNALS__.invoke(
+          'sample_desktop_pdf_memory',
+        );
+        var switchStarted = performance.now();
+        await window.__TAURI_INTERNALS__.invoke(
+          'request_desktop_pdf_probe_switch',
+          { format: 'odt' },
+        );
+        proof.odt = await window.runGlitchpadOfficeReadingJourney('odt');
+        proof.odt.delivery = 'running_instance';
+        proof.odt.journey_ms = Math.ceil(performance.now() - switchStarted);
+        proof.odt.process_bytes = [
+          beforeOdt,
+          await window.__TAURI_INTERNALS__.invoke('sample_desktop_pdf_memory'),
+        ];
         clearInterval(memoryTimer);
         if (memoryPending) await memoryPending;
         if (memoryFailure)

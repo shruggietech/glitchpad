@@ -20,11 +20,11 @@ const MAX_DELIVERY_DRAIN: usize = 64;
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "svg", "ico",
 ];
-// Stable OS associations. Candidate readers may accept explicit acquisition separately.
+// Shared by the picker, shell associations, command-line delivery and drops.
 const GOVERNED_EXTENSIONS: &[&str] = &[
     "cjs", "css", "htm", "html", "js", "json", "jsonc", "jsx", "markdown", "md", "mermaid", "mjs",
     "mmd", "py", "rs", "toml", "ts", "tsx", "txt", "yaml", "yml", "png", "jpg", "jpeg", "webp",
-    "bmp", "tif", "tiff", "gif", "svg", "ico", "pdf", "docx",
+    "bmp", "tif", "tiff", "gif", "svg", "ico", "pdf", "docx", "odt",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -121,13 +121,7 @@ impl DesktopDeliveryQueue {
         let mut accepted = 0;
         for resource in resources {
             let acquired = match resource {
-                Ok(path)
-                    if governed_extension(&path)
-                        || (matches!(kind, DesktopDeliveryKind::Dialog)
-                            && path
-                                .extension()
-                                .is_some_and(|ext| ext.eq_ignore_ascii_case("odt"))) =>
-                {
+                Ok(path) if governed_extension(&path) => {
                     let delivery = match kind {
                         DesktopDeliveryKind::Dialog => DesktopDelivery::dialog(path),
                         DesktopDeliveryKind::Drop => DesktopDelivery::dropped(path),
@@ -585,29 +579,29 @@ mod tests {
     }
 
     #[test]
-    fn explicit_odt_selection_does_not_enable_associations() {
-        let (_root, path) = fixture("chapter.ODT");
-        assert!(!super::governed_extension(&path));
-        let queue = DesktopDeliveryQueue::new();
-        let host = DesktopSourceHost::new();
-        queue
-            .enqueue_paths(&host, DesktopDeliveryKind::Dialog, [path])
-            .expect("enqueue");
-        assert!(queue.drain(1).expect("drain")[0].source.is_some());
-    }
-
-    #[test]
-    fn governed_docx_delivery_reaches_the_source_queue() {
-        let (_root, path) = fixture("chapter.DOCX");
-        assert!(super::governed_extension(&path));
-        let queue = DesktopDeliveryQueue::new();
-        let host = DesktopSourceHost::new();
-        assert_eq!(
-            queue
-                .enqueue_paths(&host, DesktopDeliveryKind::Dialog, [path])
-                .expect("enqueue"),
-            1
-        );
+    fn governed_office_deliveries_reach_the_source_queue() {
+        for name in ["chapter.ODT", "chapter.DOCX"] {
+            let (_root, path) = fixture(name);
+            assert!(super::governed_extension(&path));
+            for kind in [
+                DesktopDeliveryKind::Association,
+                DesktopDeliveryKind::Dialog,
+                DesktopDeliveryKind::Drop,
+                DesktopDeliveryKind::CommandLine,
+            ] {
+                let queue = DesktopDeliveryQueue::new();
+                let host = DesktopSourceHost::new();
+                assert_eq!(
+                    queue
+                        .enqueue_paths(&host, kind, [path.clone()])
+                        .expect("enqueue"),
+                    1
+                );
+                let delivery = queue.drain(1).expect("drain").pop().expect("result");
+                assert_eq!(delivery.status, DesktopDeliveryStatus::Opened);
+                assert!(delivery.source.is_some());
+            }
+        }
     }
 
     #[test]

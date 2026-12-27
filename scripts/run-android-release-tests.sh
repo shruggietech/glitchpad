@@ -82,6 +82,7 @@ run_phase() {
   fi
   if [[ "$case_id" == pdf ]]; then
     adb_bounded shell -T -n run-as com.shruggietech.glitchpad.test cat "files/document-provider-fixtures/s054-docx.png" > "$directory/s054-docx.png" 2> "$directory/docx-capture-error.txt" || capture_exit=$?
+    adb_bounded shell -T -n run-as com.shruggietech.glitchpad.test cat "files/document-provider-fixtures/s057-odt.png" > "$directory/s057-odt.png" 2> "$directory/odt-capture-error.txt" || capture_exit=$?
     for range in selected all; do
       adb_bounded shell -T -n run-as com.shruggietech.glitchpad.test cat \
         "files/document-provider-fixtures/s049-print-output-$range.pdf" \

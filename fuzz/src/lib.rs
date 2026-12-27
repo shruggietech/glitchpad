@@ -1,5 +1,7 @@
 //! Testable bounded qualification path shared by regressions and libFuzzer.
 
+pub mod odt;
+
 use glitchpad_core::image_family::{decode_family, ico_inventory, image_signature};
 use glitchpad_core::image_metadata::{MAX_IMAGE_METADATA_FACTS, extract_image_metadata};
 use glitchpad_core::images::{ImageContainer, ImageLimits, MAX_IMAGE_PNG_BYTES};

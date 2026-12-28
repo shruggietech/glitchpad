@@ -90,6 +90,7 @@ export interface RecoveryController {
   recordIds: ReadonlyMap<string, string>;
   warning: string | null;
   flush(): Promise<void>;
+  persist: (session: ShellSession) => Promise<void>;
   accept(
     entry: RecoveryInventoryEntry,
   ): Promise<RecoveryRecord & { restoredPdf?: ShellSession }>;
@@ -341,6 +342,7 @@ export const useRecovery = (
     recordIds,
     warning: warning || null,
     flush,
+    persist,
     async accept(entry) {
       const record = await gateway!.load(entry.record_id);
       const restoredPdf =

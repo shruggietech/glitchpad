@@ -1,4 +1,6 @@
 import { readPdfBlob } from './pdf-compatibility';
+import { currentPdf } from './pdf-edits';
+import { pdfPlatform } from './pdf-contract';
 import { invoke } from '@tauri-apps/api/core';
 import type { ShellSession } from './contracts';
 import { createRequestId } from './request-id';
@@ -82,11 +84,22 @@ export function pdfPrintScale(width: number, height: number): number {
 let desktopPrintOwner: string | null = null;
 export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
   const id = createRequestId();
-  const android = session.source.kind === 'document_uri';
-  const source = {
-    sourceId: session.source_id,
-    expectedRevision: session.external_revision,
-  };
+  const android = pdfPlatform(session) === 'android';
+  const recovery =
+    session.integrity === 'recovery_only' &&
+    session.source.kind === 'memory' &&
+    session.pdf_edits
+      ? {
+          record_id: session.source.identity.token,
+          cursor: currentPdf(session.pdf_edits).id,
+        }
+      : null;
+  const source = recovery
+    ? { recovery }
+    : {
+        sourceId: session.source_id,
+        expectedRevision: session.external_revision,
+      };
   let owner: HTMLDivElement | null = null;
   const urls: string[] = [];
   let decoded = 0;
@@ -149,8 +162,8 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
   return {
     async available() {
       return (
-        session.source_id != null &&
-        session.external_revision !== null &&
+        (recovery !== null ||
+          (session.source_id != null && session.external_revision != null)) &&
         (await invoke<boolean>('pdf_print_available')) === true
       );
     },

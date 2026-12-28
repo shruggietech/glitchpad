@@ -62,6 +62,7 @@ import { writeClipboardText } from '../domain/clipboard-gateway';
 import './PdfSurface.css';
 
 interface Props {
+  persistForPrint?: (session: ShellSession) => Promise<void>;
   pdfOrganizer?: PdfOrganizerBinding;
   externalLinkGateway?: MarkdownExternalLinkGateway;
   onMetadataContribution?: (value: MetadataContribution) => void;
@@ -77,6 +78,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
   function PdfSurface(
     {
       session,
+      persistForPrint,
       pdfOrganizer,
       onPdfChange,
       onOpenMetadata,
@@ -1006,6 +1008,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
         </TaskSurface>
         <PdfPrintTools
           ref={printTools}
+          persistForPrint={persistForPrint}
           controller={controller}
           session={session}
         />

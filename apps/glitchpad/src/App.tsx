@@ -1817,6 +1817,7 @@ export function App({
               localAssetGateway={localAssetGateway}
               onOpenMetadata={openMetadata}
               onMetadataContribution={publishMetadata}
+              persistForPrint={recovery.persist}
               pdfOrganizer={pdfOperations.binding(activeSession)}
               onPdfChange={(id, expectedRevision, pdf) =>
                 dispatch({ type: 'update_pdf', id, expectedRevision, pdf })

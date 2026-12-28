@@ -1,5 +1,7 @@
 import { it, expect, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
+import { restorePdf, encodePdfRecovery } from './pdf-recovery';
+import { initialHistory, currentPdf } from './pdf-edits';
 import { createPdfSession } from './pdf-source-gateway';
 import { noSourceCapabilities, type ExternalRevision } from './contracts';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -16,7 +18,50 @@ it('binds selected and all ranges to the current document without duplicates', (
   expect(() => parsePdfPrintRange('all', 10001)).toThrow();
 });
 
-it.each(['afterprint', 'glitchpad-native-print-completed'])(
+function recover() {
+  const snapshot = initialHistory(
+    new TextEncoder().encode('%PDF-1.7'),
+    ['base-0'],
+    'b'.repeat(64),
+  );
+  return restorePdf(
+    encodePdfRecovery({ ...snapshot, committed: null }),
+    'c6b65f48-4802-467c-b248-39b1c29f96aa',
+    3,
+    100,
+  );
+}
+it('binds Android recovered print operations to the snapshot, without an original provider', async () => {
+  vi.stubGlobal('navigator', { userAgent: 'Android' });
+  try {
+    const recovered = recover();
+    const job = nativePdfPrintGateway(recovered);
+    vi.mocked(invoke).mockImplementation((command, args) => {
+      if (command === 'pdf_print_available') return Promise.resolve(true);
+      const { request } = args as { request: { requestId: string } };
+      return Promise.resolve({
+        request_id: request.requestId,
+        status: 'preparing',
+        pages_written: 0,
+      });
+    });
+    expect(await job.available()).toBe(true);
+    await job.begin(1);
+    await job.cancel();
+    for (const operation of ['begin', 'cancel']) {
+      expect(invoke).toHaveBeenCalledWith('pdf_print_operation', {
+        recovery: {
+          record_id: recovered.source.identity.token,
+          cursor: currentPdf(recovered.pdf_edits!).id,
+        },
+        request: expect.objectContaining({ operation }) as unknown,
+      });
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+it.each(['afterprint', 'glitchpad-native-print-completed', 'recovered'])(
   'retains the source-bound snapshot across tab disposal until %s',
   async (completion) => {
     const identity = {
@@ -56,7 +101,8 @@ it.each(['afterprint', 'glitchpad-native-print-completed'])(
         static revokeObjectURL = revoke;
       },
     );
-    const job = nativePdfPrintGateway(session);
+    const detached = completion === 'recovered' ? recover() : null;
+    const job = nativePdfPrintGateway(detached ?? session);
     await job.begin(1);
     const appended = job.append(
       0,
@@ -74,11 +120,21 @@ it.each(['afterprint', 'glitchpad-native-print-completed'])(
       document.documentElement.classList.contains('pdf-print-active'),
     ).toBe(true);
     expect(revoke).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledWith('request_pdf_desktop_print', {
-      sourceId: 'source',
-      expectedRevision: revision,
-    });
-    window.dispatchEvent(new Event(completion));
+    expect(invoke).toHaveBeenCalledWith(
+      'request_pdf_desktop_print',
+      detached
+        ? {
+            recovery: {
+              record_id: detached.source.identity.token,
+              cursor: currentPdf(detached.pdf_edits!).id,
+            },
+          }
+        : {
+            sourceId: 'source',
+            expectedRevision: revision,
+          },
+    );
+    window.dispatchEvent(new Event(detached ? 'afterprint' : completion));
     expect(image.isConnected).toBe(false);
     expect(document.body.classList.contains('pdf-print-active')).toBe(false);
     expect(

@@ -26,3 +26,7 @@ This is an unreleased extension of [S059](../059-pdf-tools-contracts-and-reader/
 ## Shared verification
 
 The Linux validation container ran the frozen install and `cargo xtask check`. The final native and frontend reruns passed 277 Rust tests (one packaged reference-host measurement ignored) and 757 frontend tests. Also passed 24 Node PDF tests, 73 site browser tests and 96 layout checks. The pinned kit verifier reported zero problems. The glyph validator reported four existing warnings for imported geometry and zero failures. The first encoding scan included an extra local browser build directory from a parallel probe. Moved that generated directory outside the validation checkout and repeated the final checks on the intended tree.
+
+## Review follow-up • 2026-12-28
+
+[Round one](https://github.com/shruggietech/glitchpad/pull/307#discussion_r5073978434) identified that recovered copies could only print after Save As. The print flow now persists the current recovery cursor before preparing a job. The host checks the private record, type, PDF prefix and cursor at desktop handoff and Android begin and handoff. Ordinary files retain their existing source and revision checks. The restored document receives no overwrite credentials. Rechecked 98 native host tests, the focused PDF suite including recovered desktop and Android handoffs, lint, type checking, 24 Node PDF tests and both browser journeys. Native system print dialogs and physical printing were not exercised.

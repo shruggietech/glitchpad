@@ -82,7 +82,7 @@ export function pdfMetadataFacts(
   bool('pdf.collection_present', info.IsCollectionPresent);
   text(
     'pdf.feature_policy',
-    'Read only. PDF scripts, action execution, form submission, attachments, embedded media and remote resources are not activated. Stored permissions are informational.',
+    'Read only. Save supported attachments individually from Document details. PDF scripts, actions, submissions, automatic launches, embedded media and remote access are disabled. Stored permissions are informational.',
   );
   text(
     'pdf.display_policy',

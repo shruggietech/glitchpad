@@ -4,6 +4,14 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 ## [Unreleased]
 
+- S059 adds horizontal PDF reading, facing pages, fullscreen presentation and document details with individual attachment export.
+
+### Decisions
+
+2026-12-28. S059 retains the pinned PDF.js worker, enforces attachment limits before export and reuses native destination pickers. The PDF compatibility job now checks writer contracts and the reader journey. Editing and release activation remain future work.
+
+2026-12-28. The unchanged advisory gate required zbus 6.9.0 in both vendored Linux Tauri plugins for RUSTSEC-2026-0724 and replacement of yanked field-offset 0.3.6 with 0.3.8. The application lock, vendor checksums and notices follow the new resolution.
+
 ## [0.5.0] - Unreleased
 
 S056 adds read-only OpenDocument Text (ODT) viewing with search, headings, tables, images, notes, document properties and omission reports. S057 adds desktop file associations and Android document delivery for the supported OASIS subset.

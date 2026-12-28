@@ -1,3 +1,5 @@
+import { PdfAttachments } from './PdfAttachments';
+import type { ShellSession } from '../domain/contracts';
 import {
   forwardRef,
   useEffect,
@@ -26,6 +28,8 @@ export interface PdfNavigationHandle {
   ) => void;
 }
 interface Props {
+  session: ShellSession;
+  onProperties: (target: HTMLElement) => void;
   controller: PdfController;
   state: PdfDocumentState;
   externalLinkGateway?: MarkdownExternalLinkGateway;
@@ -93,6 +97,8 @@ export const PdfNavigationTools = forwardRef<PdfNavigationHandle, Props>(
     {
       controller,
       state,
+      session,
+      onProperties,
       externalLinkGateway = unavailableMarkdownExternalLinkGateway,
       onLabels,
       onMatch,
@@ -300,7 +306,7 @@ export const PdfNavigationTools = forwardRef<PdfNavigationHandle, Props>(
             task === 'search'
               ? 'Search PDF'
               : task === 'outline'
-                ? 'PDF outline'
+                ? 'Document details'
                 : task === 'links'
                   ? 'Page links'
                   : 'PDF thumbnails'
@@ -404,6 +410,18 @@ export const PdfNavigationTools = forwardRef<PdfNavigationHandle, Props>(
           )}
           {task === 'outline' && (
             <>
+              <Button
+                variant="secondary"
+                onClick={(event) => onProperties(event.currentTarget)}
+              >
+                Document properties
+              </Button>
+              <PdfAttachments
+                key={session.revision}
+                session={session}
+                controller={controller}
+              />
+              <h3>Outline</h3>
               {!rows.length && (
                 <p>
                   {outlineFailed

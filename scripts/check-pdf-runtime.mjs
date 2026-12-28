@@ -328,6 +328,23 @@ try {
               end_of_source: args.offset + args.length >= bytes.length,
             };
       }
+      if (command === 'save_android_source_as' && window.__expectAttachment) {
+        window.__expectAttachment = false;
+        window.__attachmentRequest = args.request;
+        return {
+          operation_id: args.request.operation_id,
+          previous_source_id: summary.source_id,
+          new_source: { source_id: 'fixture-export' },
+          byte_count: args.request.bytes.length,
+        };
+      }
+      if (
+        command === 'close_android_source' &&
+        args.sourceId === 'fixture-export'
+      ) {
+        window.__exportReleased = true;
+        return;
+      }
       if (/save|write|open_external/.test(command))
         window.__pdfForbiddenCalls.push(command);
       return original(command, args);
@@ -558,7 +575,7 @@ try {
       semanticChecks.push(task);
     };
     await activate('More PDF tools');
-    await activate('Outline');
+    await activate('Document details');
     await semantics('outline');
     await activate('Second chapter');
     await rendered(1);
@@ -604,7 +621,25 @@ try {
     await page.focus('.pdf-pane');
     await page.keyboard.press('Home');
     await rendered(0);
+    await activate('More PDF tools');
+    await activate('Present fullscreen');
+    await page.waitForSelector('.pdf-presentation');
+    await rendered(0);
+    await semantics('presentation');
+    await activate('Next');
+    await rendered(1);
+    await fill('.pdf-presentation input', '4');
+    await activate('Go');
+    await rendered(3);
+    if (mode === 'keyboard') await page.keyboard.press('Escape');
+    else await activate('Exit');
+    await page.waitForFunction(
+      "!document.querySelector('.pdf-presentation') && document.activeElement.getAttribute('aria-label')==='More PDF tools'",
+      { timeout: 5000 },
+    );
+    await rendered(0);
     inputFlows.push({
+      presentation: true,
       mode,
       search: true,
       outline: true,
@@ -613,7 +648,7 @@ try {
       internal_link: true,
       focus_restored: focusRestored,
       semantic_checks: semanticChecks,
-      manual_screen_reader: 'owner_waiver_retained',
+      manual_screen_reader: 'new_tools_unverified',
     });
   }
   const actualWorker = page
@@ -996,6 +1031,40 @@ try {
     second_occurrence_offset: secondOccurrence,
   });
   await page.click('button[aria-label="Close Page links"]');
+  await page.evaluate(function () {
+    Array.from(document.querySelectorAll('.pdf-tools button'))
+      .find(function (b) {
+        return b.textContent.trim() === 'Document details';
+      })
+      .click();
+  });
+  await page.waitForSelector('.pdf-attachments button');
+  await page.evaluate(function () {
+    window.__expectAttachment = true;
+  });
+  await page.click('.pdf-attachments button');
+  await page.waitForFunction(
+    "window.__exportReleased && document.body.innerText.includes('Attachment saved.')",
+    { timeout: 10000 },
+  );
+  const exported = await page.evaluate(function () {
+    return window.__attachmentRequest;
+  });
+  assert.equal(exported.suggested_name, 's049-attachment.js');
+  assert.equal(exported.media_type, 'application/octet-stream');
+  assert.deepEqual(
+    Buffer.from(exported.bytes),
+    Buffer.from(
+      'Synthetic inert attachment. globalThis.__s049PdfExecuted=true;',
+    ),
+  );
+  assert.deepEqual(
+    await page.evaluate(function () {
+      return [window.__s049PdfExecuted === true, window.__pdfForbiddenCalls];
+    }),
+    [false, []],
+  );
+  await page.click('button[aria-label="Close Document details"]');
   await page.click('button[aria-label="Close PDF tools"]');
   await closeCase();
   await openCase('s049-large.pdf');

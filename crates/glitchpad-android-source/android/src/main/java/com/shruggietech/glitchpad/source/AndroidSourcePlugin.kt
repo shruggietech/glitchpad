@@ -355,11 +355,13 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
     runCatching { DocumentWritePolicy.payload(args.bytes?.size ?: 0, args.suggestedName ?: "document", args.mediaType) }
       .onFailure { return invoke.reject(code(it)) }
     if (args.protectedBridgeToken != null && !sources.containsKey(args.protectedBridgeToken)) return invoke.reject("source_not_found")
+    val transientExport = DocumentWritePolicy.transientExport(args.mediaType, args.protectedBridgeToken)
     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
       .addCategory(Intent.CATEGORY_OPENABLE)
       .setType(args.mediaType ?: "application/octet-stream")
       .putExtra(Intent.EXTRA_TITLE, args.suggestedName ?: "document")
-      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    if (!transientExport) intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
     observeSave(SaveObservationStage.PICKER_LAUNCH_REQUESTED)
     try {
       startActivityForResult(invoke, intent, "saveAsResult")
@@ -462,7 +464,8 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
     }
     observeSave(SaveObservationStage.RESULT_OK)
     val args = invoke.parseArgs(PickerArgs::class.java)
-    val bytes = args.bytes?.map(Int::toByte)?.toByteArray() ?: ByteArray(0)
+    val transientExport = DocumentWritePolicy.transientExport(args.mediaType, args.protectedBridgeToken)
+    val bytes = args.bytes?.let { raw -> ByteArray(raw.size) { raw[it].toByte() } } ?: ByteArray(0)
     ioExecutor.execute {
       var started = false
       var destination: Uri? = null
@@ -471,6 +474,12 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
         val candidate = DeliveryPolicy.pickerResult(result.data, DeliveryKind.CREATE_RESULT).getOrThrow()
         destination = candidate.uri
         val protected = args.protectedBridgeToken?.let { sources[it] ?: throw IllegalStateException("source_not_found") }
+        // A source grant can expire while the system picker is active.
+        if (transientExport && protected != null) {
+          val descriptor = activity.contentResolver.openFileDescriptor(protected.uri, "r", CancellationSignal())
+            ?: throw IllegalStateException("provider_unavailable")
+          descriptor.close()
+        }
         val known = sources.values.map { documentDestination(it.uri) }.toMutableList()
         if (protected != null) known.add(documentDestination(protected.uri))
         DocumentWritePolicy.destination(known, documentDestination(candidate.uri), queryMetadata(candidate.uri).size)
@@ -485,7 +494,8 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
         val observed = activity.contentResolver.openInputStream(candidate.uri)?.use { it.readBytes(MAX_SAVE_BYTES + 1) }
           ?: throw IllegalStateException("provider_unavailable")
         DocumentWritePolicy.verified(bytes, observed)
-        acquire(candidate).getOrThrow() to bytes.size
+        val grant = if (transientExport) candidate.copy(persistenceOffered = false) else candidate
+        acquire(grant).getOrThrow() to bytes.size
       }.onSuccess { (delivery, count) -> invoke.resolve(JSObject().put("delivery", delivery).put("byteCount", count)) }
         .onFailure {
           // Cleanup never deletes a refused source/alias or a destination we did not write.

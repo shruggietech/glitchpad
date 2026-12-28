@@ -5,8 +5,38 @@ import {
   destinationPoint,
   pageMatches,
   selectPdfMatch,
+  capturePdfSelection,
+  restorePdfSelection,
 } from './pdf-navigation';
 describe('PDF navigation bounds', () => {
+  it('retains selection by page and text run when the layout replaces canvases', () => {
+    const pane = document.createElement('div');
+    document.body.append(pane);
+    const make = () => {
+      const sheet = document.createElement('div');
+      sheet.dataset.pdfPage = '3';
+      const span = document.createElement('span');
+      span.dataset.pdfTextOffset = '10';
+      span.textContent = 'reader';
+      sheet.append(span);
+      pane.replaceChildren(sheet);
+      return span.firstChild!;
+    };
+    const node = make();
+    const range = document.createRange();
+    range.setStart(node, 1);
+    range.setEnd(node, 5);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const saved = capturePdfSelection(pane)!;
+    make();
+    expect(restorePdfSelection(pane, saved)).toBe(true);
+    expect(sel.toString()).toBe('eade');
+    pane.replaceChildren();
+    expect(restorePdfSelection(pane, saved)).toBe(false);
+    pane.remove();
+  });
   it('keeps document order and bounds cycles, depth and node count', () => {
     const child = { title: 'Child', dest: 'child', items: [] as unknown[] };
     const first = { title: 'First', dest: 'first', items: [child] };

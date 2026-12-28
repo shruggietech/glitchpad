@@ -1,3 +1,4 @@
+import { createSaveOperationId } from './request-id';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   AndroidDestinationReceipt,
@@ -108,13 +109,9 @@ export const createAndroidAuthoringGateway = (
             }
           : session.copy_source;
       if (origin) {
-        const words = crypto.getRandomValues(new Uint32Array(2));
         const receipt = (await call('save_android_source_as', {
           request: {
-            operation_id: (
-              (BigInt(words[0]) << 32n) |
-              BigInt(words[1])
-            ).toString(),
+            operation_id: createSaveOperationId(),
             source_id: origin.source_id,
             expected_external_revision: origin.external_revision,
             suggested_name,

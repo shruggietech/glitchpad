@@ -1,3 +1,4 @@
+import { createSaveOperationId } from './request-id';
 import { officeFormat } from './office-format';
 import { createOfficeSession } from './docx-source';
 import { invoke } from '@tauri-apps/api/core';
@@ -186,10 +187,7 @@ const rendererFor = (
   return 'source';
 };
 
-export const createDesktopSaveOperationId = (): string => {
-  const words = crypto.getRandomValues(new Uint32Array(2));
-  return ((BigInt(words[0]) << 32n) | BigInt(words[1])).toString();
-};
+export const createDesktopSaveOperationId = createSaveOperationId;
 
 export const createDesktopDeliveryGateway = (
   call: NativeInvoke = invoke,

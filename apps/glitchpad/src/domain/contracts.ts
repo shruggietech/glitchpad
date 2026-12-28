@@ -189,6 +189,7 @@ export interface AndroidRestorationResult {
 }
 
 export interface AndroidSaveAsReceipt {
+  operation_id?: string;
   previous_source_id: SourceId;
   new_source: AndroidSourceSummary;
   byte_count: number;

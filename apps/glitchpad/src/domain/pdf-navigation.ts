@@ -155,6 +155,66 @@ export function pageMatches(
   return output;
 }
 
+interface SelectionPoint {
+  page: number;
+  run: number;
+  offset: number;
+}
+interface PdfSelection {
+  start: SelectionPoint;
+  end: SelectionPoint;
+}
+/** Store only numeric anchors, never nodes or selected document text. */
+export function capturePdfSelection(pane: HTMLElement): PdfSelection | null {
+  const selection = pane.ownerDocument.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const point = (node: Node, offset: number) => {
+    if (!pane.contains(node) || node.nodeType !== Node.TEXT_NODE) return null;
+    const element = node.parentElement;
+    const page = Number(
+      element?.closest<HTMLElement>('[data-pdf-page]')?.dataset.pdfPage,
+    );
+    const run = Number(element?.dataset.pdfTextOffset);
+    return Number.isSafeInteger(page) && Number.isSafeInteger(run)
+      ? { page, run, offset }
+      : null;
+  };
+  const start = point(range.startContainer, range.startOffset);
+  const end = point(range.endContainer, range.endOffset);
+  return start && end ? { start, end } : null;
+}
+export function restorePdfSelection(
+  pane: HTMLElement,
+  selection: PdfSelection,
+) {
+  const resolve = ({ page, run }: SelectionPoint) =>
+    pane.querySelector(
+      '[data-pdf-page="' +
+        String(page) +
+        '"] [data-pdf-text-offset="' +
+        String(run) +
+        '"]',
+    )?.firstChild;
+  const first = resolve(selection.start),
+    last = resolve(selection.end);
+  const target = pane.ownerDocument.getSelection();
+  if (
+    !first ||
+    !last ||
+    !target ||
+    selection.start.offset > (first.textContent?.length ?? 0) ||
+    selection.end.offset > (last.textContent?.length ?? 0)
+  )
+    return false;
+  const range = pane.ownerDocument.createRange();
+  range.setStart(first, selection.start.offset);
+  range.setEnd(last, selection.end.offset);
+  target.removeAllRanges();
+  target.addRange(range);
+  return true;
+}
+
 /** Select the extracted occurrence, preserving its item-separator offsets. */
 export function selectPdfMatch(
   layer: HTMLElement,

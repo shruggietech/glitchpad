@@ -135,7 +135,13 @@ window.runGlitchpadPdfReadingJourney = async function () {
     if (ink < 500) throw new Error('No representative PDF ink');
     checks.canvas_ink = ink;
     document.querySelector('button[aria-label="More PDF tools"]').click();
-    await click('Outline');
+    await click('Document details');
+    await wait(function () {
+      return (
+        button('Document properties') &&
+        document.querySelector('.pdf-attachments')
+      );
+    }, 'combined PDF details');
     timingStart = performance.now();
     await click('Second chapter');
     await wait(function () {
@@ -222,6 +228,48 @@ window.runGlitchpadPdfReadingJourney = async function () {
       return rendered(0);
     }, 'keyboard Home');
     checks.keyboard = true;
+    var more = document.querySelector('button[aria-label="More PDF tools"]');
+    more.click();
+    var selectMode = async function (id, value) {
+      var select = await wait(function () {
+        return document.getElementById(id);
+      }, id);
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(function () {
+        return select.value === value;
+      }, value);
+    };
+    await selectMode('pdf-layout', 'cover');
+    await selectMode('pdf-axis', 'horizontal');
+    await wait(function () {
+      return (
+        document.querySelector(
+          '[data-pdf-axis="horizontal"][data-pdf-layout="cover"]',
+        ) && rendered(0)
+      );
+    }, 'horizontal cover');
+    await click('Present fullscreen');
+    await wait(function () {
+      return document.querySelector(
+        '.pdf-presentation [data-pdf-page="0"] canvas',
+      );
+    }, 'presentation');
+    await click('Next');
+    await wait(function () {
+      return document.querySelector(
+        '.pdf-presentation [data-pdf-page="1"] canvas',
+      );
+    }, 'present next');
+    await click('Exit');
+    await wait(function () {
+      return !document.querySelector('.pdf-presentation') && rendered(0);
+    }, 'restored reading page');
+    more.click();
+    await selectMode('pdf-axis', 'vertical');
+    await selectMode('pdf-layout', 'continuous');
+    await close('PDF tools');
+
     document.querySelector('button[aria-label="More PDF tools"]').click();
     await click('File information');
     await wait(function () {

@@ -16,3 +16,9 @@ FR01 maps to T001–004, FR02 to T005–006, FR03 to T007, FR04 to T010, FR05 to
 Both browser generations completed presentation with keyboard and touch. A direct jump to page 4 initially used the display number as a zero-based index. The corrected test reaches page 4, exits via Escape or touch and checks focus and page restoration. Current Chromium also exercises automated accessibility checks.
 
 The Linux validation environment passed 273 workspace Rust tests (the packaged reference-host measurement remains ignored), the session-bus plugin regression, 727 frontend tests across 87 files, 21 site unit tests and 73 browser tests. BrandBuilder reported zero verification problems and zero glyph failures with four inherited warnings. The advisory update required matching libc 0.2.192 in the fuzz lock. The shared-lock check now passes.
+
+## Platform follow-up, 2026-12-28
+
+The aggregate local check stopped at Android contrast because the validation image lacked coloraide. After installing the pinned 8.12.1 into an isolated Linux virtual environment, the remaining checks passed from Android authoring through public-surface validation, including ten authoring profiles, 96 layout cases and all four package contracts. Both fuzz seed tests passed.
+
+The first [API 24](https://github.com/shruggietech/glitchpad/actions/runs/52233960005/job/161527917744) and [API 36](https://github.com/shruggietech/glitchpad/actions/runs/52233960005/job/161527917589) ordinary emulator runs finished the shared journey but the subsequent native touch sequence still requested the old Outline button. Match Document details in that PDF sequence and keep the native tap, full visibility, destination, keyboard and byte checks intact.

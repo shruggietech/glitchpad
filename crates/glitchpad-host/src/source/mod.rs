@@ -1130,8 +1130,39 @@ impl DesktopSourceHost {
                 ));
             }
         };
+        self.save_independent_copy(path, bytes, source, expected, false)
+    }
+
+    /// Creates an independent file without replacing any existing destination.
+    pub(crate) fn save_as_new_copy(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        source: &SourceId,
+        expected: &ExternalRevision,
+    ) -> Result<DurabilityGuarantee, CoreError> {
+        self.save_independent_copy(path, bytes, source, expected, true)
+    }
+
+    fn save_independent_copy(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        source: &SourceId,
+        expected: &ExternalRevision,
+        create_only: bool,
+    ) -> Result<DurabilityGuarantee, CoreError> {
         validate_save_as_payload(bytes)?;
         let destination = self.prepare_independent_destination(source, expected, path)?;
+        if create_only && destination.is_some() {
+            return Err(CoreError::new(
+                CoreErrorCategory::Conflict,
+                "Choose a new file for the attachment",
+                true,
+                true,
+            )
+            .with_context("reason", "destination_conflict"));
+        }
         let validate = || {
             if self
                 .prepare_independent_destination(source, expected, path)?
@@ -2025,6 +2056,33 @@ pub(crate) mod tests {
             RevalidationStatus::Match
         );
         assert_eq!(host.read_range(id, 0, 7, 7).unwrap().bytes, b"updated");
+    }
+
+    #[test]
+    fn attachment_save_is_create_only_and_source_bound() {
+        let file = TemporarySource::new(b"%PDF-1.7 original");
+        let host = DesktopSourceHost::new();
+        let source = host.acquire(DesktopDelivery::dialog(file.path())).unwrap();
+        let expected = path_free_external_revision(&source.source_id, &source.external_revision);
+        let save = |path: &Path, bytes: &[u8]| {
+            host.save_as_new_copy(path, bytes, &source.source_id, &expected)
+        };
+        let path = file.directory.join("attachment.bin");
+        let binary = b"\x00\xff\x0a\x00\x80";
+        save(&path, binary).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), binary);
+        assert!(save(&path, b"collision").is_err());
+        assert_eq!(fs::read(&path).unwrap(), binary);
+        assert!(save(file.path(), b"overwrite").is_err());
+        assert_eq!(fs::read(file.path()).unwrap(), b"%PDF-1.7 original");
+        let empty = file.directory.join("empty");
+        save(&empty, b"").unwrap();
+        assert!(save(&empty, b"collision").is_err());
+        assert!(fs::read(&empty).unwrap().is_empty());
+        fs::write(file.path(), b"changed").unwrap();
+        let stale = file.directory.join("stale");
+        assert!(save(&stale, binary).is_err());
+        assert!(!stale.exists());
     }
 
     #[test]

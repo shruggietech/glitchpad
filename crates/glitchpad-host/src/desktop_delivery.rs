@@ -342,6 +342,7 @@ pub(crate) async fn save_desktop_source_as(
     bytes: Vec<u8>,
     original_source_id: Option<SourceId>,
     expected_original_revision: Option<ExternalRevision>,
+    create_only: Option<bool>,
 ) -> Result<bool, CoreError> {
     let safe_name = Path::new(&suggested_name)
         .file_name()
@@ -373,12 +374,24 @@ pub(crate) async fn save_desktop_source_as(
             "The selected Save As destination is not a local file",
         )
     })?;
-    app.state::<DesktopSourceHost>().save_as_with_original(
-        &path,
-        &bytes,
-        original_source_id.as_ref(),
-        expected_original_revision.as_ref(),
-    )?;
+    let host = app.state::<DesktopSourceHost>();
+    if create_only.unwrap_or(false) {
+        let (Some(source), Some(expected)) = (original_source_id, expected_original_revision)
+        else {
+            return Err(safe_error(
+                CoreErrorCategory::InvalidInput,
+                "Attachment export requires the original source and revision",
+            ));
+        };
+        host.save_as_new_copy(&path, &bytes, &source, &expected)?;
+    } else {
+        host.save_as_with_original(
+            &path,
+            &bytes,
+            original_source_id.as_ref(),
+            expected_original_revision.as_ref(),
+        )?;
+    }
     Ok(true)
 }
 

@@ -1,3 +1,4 @@
+import { listPdfAttachments, readPdfAttachment } from './pdf-attachments';
 import 'core-js/stable';
 import {
   getDocument,
@@ -383,7 +384,9 @@ export class PdfController {
     });
   }
   setView(
-    view: Partial<Pick<PdfNavigation, 'zoom' | 'fit' | 'rotation' | 'layout'>>,
+    view: Partial<
+      Pick<PdfNavigation, 'zoom' | 'fit' | 'rotation' | 'layout' | 'axis'>
+    >,
   ): void {
     if (!this.state.capabilities.view) throw new PdfFailure('unavailable');
     if (
@@ -525,6 +528,20 @@ export class PdfController {
     } finally {
       releaseSlot();
     }
+  }
+  async listAttachments() {
+    const generation = this.generation;
+    if (!this.document) throw new PdfFailure('unavailable');
+    const items = await listPdfAttachments(this.document);
+    this.current(generation);
+    return items;
+  }
+  async readAttachment(id: string) {
+    const generation = this.generation;
+    if (!this.document) throw new PdfFailure('unavailable');
+    const bytes = await readPdfAttachment(this.document, id);
+    this.current(generation);
+    return bytes;
   }
   async metadata(
     index: number,

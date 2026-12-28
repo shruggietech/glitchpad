@@ -62,7 +62,8 @@ export interface PdfNavigation {
   zoom: number;
   fit: 'page' | 'width' | 'custom';
   rotation: 0 | 90 | 180 | 270;
-  layout: 'continuous' | 'single';
+  layout: 'continuous' | 'single' | 'spread' | 'cover';
+  axis?: 'vertical' | 'horizontal';
   request?: number;
   target?: { x: number | null; y: number | null } | null;
 }

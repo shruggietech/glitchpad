@@ -4,6 +4,10 @@ internal data class DocumentDestination(val authority: String?, val documentId: 
 
 /** Pure preflight and readback rules shared by draft, copy, and diagnostic writes. */
 internal object DocumentWritePolicy {
+  /** Binary copies use a one-time destination grant. Text Save As keeps its restoration policy. */
+  fun transientExport(mime: String?, protectedToken: String?): Boolean =
+    protectedToken != null && mime == "application/octet-stream"
+
   fun payload(size: Int, name: String, mime: String?) {
     if (size !in 0..16 * 1024 * 1024) throw IllegalStateException("budget_exceeded")
     if (name.codePointCount(0, name.length) !in 1..256 || name.any { it.isISOControl() || it == '/' || it == '\\' })

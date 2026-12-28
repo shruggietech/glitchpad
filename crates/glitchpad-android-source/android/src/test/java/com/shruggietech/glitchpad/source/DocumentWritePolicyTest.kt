@@ -28,6 +28,15 @@ class DocumentWritePolicyTest {
     DocumentWritePolicy.verified(byteArrayOf(), byteArrayOf())
   }
 
+  @Test fun binaryCopyDoesNotAcquirePersistentAccessToExportedFiles() {
+    assertEquals(true, DocumentWritePolicy.transientExport("application/octet-stream", "source"))
+    assertEquals(false, DocumentWritePolicy.transientExport("application/octet-stream", null))
+    assertEquals(false, DocumentWritePolicy.transientExport("text/plain", "source"))
+    val binary = byteArrayOf(0, -1, 10, 0, -128)
+    DocumentWritePolicy.verified(binary, binary.copyOf())
+    refuses("write_verification_failed") { DocumentWritePolicy.verified(binary, binary.reversedArray()) }
+  }
+
   @Test fun payloadBoundsNameAndMimeAreCheckedBeforePicker() {
     DocumentWritePolicy.payload(0, "untitled.md", "text/markdown")
     DocumentWritePolicy.payload(16 * 1024 * 1024, "Unicode 文本.txt", null)

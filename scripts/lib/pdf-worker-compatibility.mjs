@@ -46,6 +46,43 @@ export function transformPdfWorker(code) {
     '  _sendImgData(objId, imgData, cacheGlobally = false) {',
     '  _sendImgData(objId, imgData, cacheGlobally = false) {\n    if (imgData === null) __glitchpadPdfImageFailure();',
   );
+  // The stock attachment getter is also reached by outline and annotation
+  // inspection. Only explicit directory and export requests may access files.
+  const from = code.indexOf('  get attachments() {');
+  const to = code.indexOf('  get rawEmbeddedFiles() {', from);
+  if (from < 0 || to <= from) throw new Error('PDF catalog boundary mismatch');
+  edit(
+    code.slice(from, to),
+    [
+      '  get attachments() { return null; }',
+      '  glitchpadAttachments(id) {',
+      '    return __glitchpadPdfAttachments(this.#catDict,this.xref,id,{Dict,Ref,Lexer,Stream,Parser,FileSpec,isCmd,isName,stringToPDFString,FlateStream,MissingDataException});',
+      '  }',
+      '',
+    ].join('\n'),
+  );
+  edit(
+    'return pdfManager.ensureCatalog("attachments");',
+    'return pdfManager.ensureCatalog("glitchpadAttachments");',
+  );
+  edit(
+    'return await pdfManager.ensureCatalog("attachmentContent", [id]);',
+    'return await pdfManager.ensureCatalog("glitchpadAttachments", [id]);',
+  );
+  // Tagged-document supplements must not inflate arbitrary file streams just
+  // because a structure element advertises a MathML alternative.
+  const math = code.indexOf('    let AFs = this.dict.get("AF") || [];');
+  const attributes = code.indexOf(
+    '    for (const attributes of this.attributes) {',
+    math,
+  );
+  if (math < 0 || attributes <= math)
+    throw new Error('PDF supplement boundary mismatch');
+  edit(code.slice(math, attributes), '');
+  edit(
+    'this.#readBlock();\n    } catch (ex) {',
+    'this.#readBlock();\n    } catch (ex) {\n      if (this.glitchpadStrict) throw ex;',
+  );
   const offset = code.indexOf(importBlock);
   if (offset < 0 || code.indexOf(importBlock, offset + 1) >= 0)
     throw new Error('PDF static decoder transform occurrence mismatch');
@@ -58,6 +95,14 @@ export function transformPdfWorker(code) {
     ),
   ).replaceAll('\\', '/');
   return [
+    '/*! Glitchpad modifies the Mozilla PDF.js worker to constrain file inspection, decoding and execution. */',
+    'import {pdfAttachmentCatalog as __glitchpadPdfAttachments} from ' +
+      JSON.stringify(
+        fileURLToPath(
+          new URL('./pdf-attachment-catalog.mjs', import.meta.url),
+        ).replaceAll('\\', '/'),
+      ) +
+      ';',
     "function __glitchpadPdfImageFailure() { self.postMessage({ type: 'glitchpad-pdf-decode-failure' }); }",
     'import {boundPdfReply as __glitchpadBoundPdfReply,boundPdfTextSink as __glitchpadBoundPdfTextSink} from ' +
       JSON.stringify(bounds) +

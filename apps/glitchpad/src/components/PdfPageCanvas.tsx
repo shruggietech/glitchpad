@@ -34,7 +34,8 @@ interface Props {
   index: number;
   current: boolean;
   label: string;
-  top: number;
+  top: number | '50%';
+  left?: number;
   view: PdfNavigation;
   width: number;
   height: number;
@@ -54,6 +55,7 @@ export function PdfPageCanvas({
   current,
   label,
   top,
+  left,
   view,
   width,
   height,
@@ -135,7 +137,7 @@ export function PdfPageCanvas({
       className="pdf-page"
       data-pdf-page={index}
       data-current={current}
-      style={{ top }}
+      style={left === undefined ? { top } : { top, left, transform: 'none' }}
       role="group"
       aria-label={
         'Page ' + String(index + 1) + (label ? ' (' + label + ')' : '')

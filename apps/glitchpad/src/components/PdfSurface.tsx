@@ -1,4 +1,9 @@
-import { selectPdfMatch } from '../domain/pdf-navigation';
+import { PdfPresentation, beginPresentation } from './PdfPresentation';
+import {
+  selectPdfMatch,
+  capturePdfSelection,
+  restorePdfSelection,
+} from '../domain/pdf-navigation';
 import {
   forwardRef,
   useCallback,
@@ -29,7 +34,8 @@ import {
   anchoredPdfOffset,
   measurePdfScrollCeiling,
   pageAtOffset,
-  pageOffsets,
+  pdfGeometry,
+  pdfPageWidth,
 } from '../domain/pdf-viewport';
 import type { TextEditorHandle } from './TextEditorSurface';
 import {
@@ -98,11 +104,28 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
     const [password, setPassword] = useState('');
     const [retry, setRetry] = useState(0);
     const [task, setTask] = useState<'view' | 'page' | null>(null);
+    const [presentation, setPresentation] = useState<ReturnType<
+      typeof beginPresentation
+    > | null>(null);
+    useEffect(() => () => presentation?.release(), [presentation]);
     const opener = useRef<HTMLElement | null>(null);
     const [pageDraft, setPageDraft] = useState('1');
     const [pageError, setPageError] = useState<string | null>(null);
     const [zoomDraft, setZoomDraft] = useState('100');
     const pane = useRef<HTMLDivElement>(null);
+    const savedSelection = useRef<ReturnType<typeof capturePdfSelection>>(null);
+    useEffect(() => {
+      const remember = () => {
+        if (!pane.current) return;
+        const selected = capturePdfSelection(pane.current);
+        if (selected) savedSelection.current = selected;
+      };
+      document.addEventListener('selectionchange', remember);
+      return () => {
+        document.removeEventListener('selectionchange', remember);
+        savedSelection.current = null;
+      };
+    }, [controller]);
     const preparationAbort = useRef<AbortController | null>(null);
     const [viewport, setViewport] = useState({ width: 640, height: 480 });
     const [scrollTop, setScrollTop] = useState(0);
@@ -120,9 +143,12 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
     });
     callbacks.current = { onPdfChange, onOpenMetadata, onMetadataContribution };
     const view = state.navigation;
+    const horizontal = view.axis === 'horizontal';
+    const axis = horizontal ? 'scrollLeft' : 'scrollTop';
+    const pageWidth = pdfPageWidth(view.layout, viewport.width);
     const key = pdfViewKey(
       view,
-      viewport.width,
+      pageWidth,
       viewport.height,
       state.reduced_cache,
     );
@@ -134,46 +160,43 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       currentMetrics?.key === key ? currentMetrics.value.scale : null;
     const currentReady =
       state.capabilities.view && ready.get(view.page) === key;
-    const heights = useMemo(
+    const geometry = useMemo(
       () =>
-        new Map(
-          [...metrics]
-            .filter(([, entry]) => entry.key === key)
-            .map(([page, entry]) => [page, entry.value.height]),
+        pdfGeometry(
+          count,
+          view.layout,
+          horizontal,
+          viewport,
+          new Map(
+            [...metrics]
+              .filter(([, entry]) => entry.key === key)
+              .map(([page, entry]) => [page, entry.value]),
+          ),
         ),
-      [metrics, key],
+      [count, view.layout, horizontal, viewport, metrics, key],
     );
-    const widths = [...metrics.values()]
-      .filter((entry) => entry.key === key)
-      .map((entry) => entry.value.width);
-    const estimate = heights.get(view.page) ?? viewport.height;
-    const offsets = useMemo(
-      () => pageOffsets(count, estimate, heights),
-      [count, estimate, heights],
-    );
+    const { offsets } = geometry;
     const fits = continuousFits(offsets, maximumScroll);
-    const continuous = view.layout === 'continuous' && fits;
-    const first = continuous ? pageAtOffset(offsets, scrollTop) : view.page;
-    const last = continuous
-      ? pageAtOffset(offsets, scrollTop + viewport.height)
-      : view.page;
-    const tooMany = last - first + 1 > 16;
-    const single = !continuous || tooMany;
-    const lookAhead = state.reduced_cache ? 0 : 1;
-    const start = single ? view.page : Math.max(0, first - lookAhead);
-    const end = single ? view.page : Math.min(count - 1, last + lookAhead);
-    const rendered = state.capabilities.view
-      ? Array.from(
-          { length: Math.max(0, end - start + 1) },
-          (_, index) => index + start,
-        )
-      : [];
-    const contentHeight = single
-      ? (heights.get(view.page) ?? estimate)
-      : offsets[count];
+    const flow = geometry.window(
+      scrollTop,
+      horizontal ? viewport.width : viewport.height,
+      state.reduced_cache,
+    );
+    const tooMany = flow.overflow;
+    const single = view.layout === 'single' || !fits || tooMany;
+    const start = single ? view.page : flow.start;
+    const end = single ? view.page : flow.end;
+    const rendered =
+      state.capabilities.view && !presentation
+        ? Array.from(
+            { length: Math.max(0, end - start + 1) },
+            (_, index) => index + start,
+          )
+        : [];
+    const layoutKey = [key, axis, view.layout].join(':');
     const previousGeometry = useRef({
       offsets,
-      key,
+      layoutKey,
       single,
       request: view.request,
     });
@@ -181,34 +204,36 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       const previous = previousGeometry.current;
       previousGeometry.current = {
         offsets,
-        key,
+        layoutKey,
         single,
         request: view.request,
       };
       const element = pane.current;
+      if (!element || !state.capabilities.view) return;
       if (
-        !element ||
-        !state.capabilities.view ||
-        single ||
-        previous.single ||
-        previous.key !== key ||
+        previous.single !== single ||
+        previous.layoutKey !== layoutKey ||
         previous.request !== view.request ||
-        previous.offsets === offsets
-      )
-        return;
-      const next = anchoredPdfOffset(
-        previous.offsets,
-        offsets,
-        element.scrollTop,
-        scrollIntent.current ? undefined : view.page,
-      );
-      if (Math.abs(element.scrollTop - next) > 0.5) {
-        element.scrollTop = next;
-        setScrollTop(element.scrollTop);
+        previous.offsets.length !== offsets.length
+      ) {
+        scrollIntent.current = false;
+        const target = single ? 0 : offsets[geometry.group(view.page)];
+        element.scrollTop = horizontal ? 0 : target;
+        element.scrollLeft = horizontal ? target : 0;
+      } else if (!single && previous.offsets !== offsets) {
+        element[axis] = anchoredPdfOffset(
+          previous.offsets,
+          offsets,
+          element[axis],
+          scrollIntent.current ? undefined : geometry.group(view.page),
+        );
       }
+      setScrollTop(element[axis]);
     }, [
+      axis,
+      geometry,
       offsets,
-      key,
+      layoutKey,
       single,
       state.capabilities.view,
       view.request,
@@ -336,6 +361,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
     useEffect(() => {
       const element = pane.current;
       if (!element) return;
+      if (presentation) return;
       const measure = () =>
         setViewport({
           width: Math.max(48, element.clientWidth - 16),
@@ -352,34 +378,19 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
         observer?.disconnect();
         if (scrollFrame.current !== null)
           cancelAnimationFrame(scrollFrame.current);
+        scrollFrame.current = null;
       };
-    }, []);
+    }, [presentation]);
     useEffect(() => {
       if (
         !state.capabilities.view ||
-        (!fits && view.layout === 'continuous') ||
+        (!fits && view.layout !== 'single') ||
         tooMany
       ) {
         if (state.capabilities.view && (!fits || tooMany))
           controller.reduceCache();
       }
     }, [controller, state.capabilities.view, fits, tooMany, view.layout]);
-    useEffect(() => {
-      if (!pane.current || !state.capabilities.view) return;
-      scrollIntent.current = false;
-      const target = single ? 0 : offsets[view.page];
-      pane.current.scrollTop = target;
-      setScrollTop(pane.current.scrollTop);
-    }, [
-      controller,
-      view.request,
-      view.layout,
-      view.fit,
-      view.zoom,
-      view.rotation,
-      single,
-      state.capabilities.view,
-    ]);
     useEffect(() => {
       if (!currentReady || !pane.current) return;
       let active = true;
@@ -388,20 +399,25 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
           .targetOffset(view.page, effectiveScale, view.rotation, view.target)
           .then((point) => {
             if (active && pane.current) {
-              pane.current.scrollTop =
-                (single ? 0 : offsets[view.page]) + point.y;
-              pane.current.scrollLeft = point.x;
+              const origin = single
+                ? { left: 0, top: 0 }
+                : geometry.position(view.page);
+              pane.current.scrollTop = origin.top + point.y;
+              pane.current.scrollLeft = origin.left + point.x;
+              setScrollTop(pane.current[axis]);
             }
           })
           .catch(() => undefined);
-      if (selectedMatch?.page === view.page) {
+      const restored =
+        savedSelection.current &&
+        restorePdfSelection(pane.current, savedSelection.current);
+      if (!restored && selectedMatch?.page === view.page) {
         const layer = pane.current.querySelector<HTMLElement>(
           '.pdf-page[data-current=true] .pdf-text-layer',
         );
         if (layer) {
-          scrollIntent.current = true;
           if (selectPdfMatch(layer, selectedMatch, pane.current))
-            setScrollTop(pane.current.scrollTop);
+            setScrollTop(pane.current[axis]);
         }
       }
       return () => {
@@ -417,6 +433,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       effectiveScale,
       selectedMatch,
       single,
+      layoutKey,
     ]);
     const zoom = (factor: number) => {
       if (!state.capabilities.zoom) return false;
@@ -515,6 +532,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       if (!state.capabilities.view) {
         setTask(null);
         setSelectedMatch(null);
+        setPresentation(null);
       }
     }, [state.capabilities.view]);
     const pageFailure = pageFailures.get(view.page);
@@ -539,11 +557,23 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
         data-pdf-ready={currentReady}
         data-pdf-worker={controller.workerReady}
         data-pdf-engine="6.5.438"
-        data-pdf-layout={single ? 'single' : 'continuous'}
+        data-pdf-layout={single ? 'single' : view.layout}
+        data-pdf-axis={view.axis ?? 'vertical'}
         data-pdf-surfaces={rendered.length}
         data-pdf-observations={JSON.stringify(controller.resourceObservations)}
         data-pdf-surface-bytes={controller.resourceCounts.surfaceBytes}
       >
+        {presentation && state.capabilities.view && (
+          <PdfPresentation
+            view={view}
+            controller={controller}
+            count={count}
+            platform={platform}
+            opener={opener.current}
+            request={presentation}
+            exit={() => setPresentation(null)}
+          />
+        )}
         <div className="pdf-controls" role="group" aria-label="PDF controls">
           <Button
             variant="ghost"
@@ -619,21 +649,25 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
             scrollIntent.current = true;
           }}
           onPointerDown={() => {
+            savedSelection.current = null;
+            setSelectedMatch(null);
             scrollIntent.current = true;
           }}
           onScroll={() => {
             if (scrollFrame.current !== null) return;
             scrollFrame.current = requestAnimationFrame(() => {
               scrollFrame.current = null;
-              const top = pane.current?.scrollTop ?? 0;
+              const top = pane.current?.[axis] ?? 0;
               setScrollTop(top);
               if (
                 scrollIntent.current &&
                 !single &&
                 state.capabilities.navigate
               ) {
-                const page = pageAtOffset(offsets, top);
-                if (page !== view.page) controller.navigate(page, 'scroll');
+                const row = pageAtOffset(offsets, top + 1);
+                const page = geometry.first(row);
+                if (row !== geometry.group(view.page))
+                  controller.navigate(page, 'scroll');
               }
             });
           }}
@@ -643,7 +677,11 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
               !state.capabilities.navigate
             )
               return;
-            if (['ArrowDown', 'ArrowUp', ' '].includes(event.key))
+            if (
+              ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', ' '].includes(
+                event.key,
+              )
+            )
               scrollIntent.current = true;
             if (event.key === 'PageDown') {
               event.preventDefault();
@@ -666,8 +704,12 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
           <div
             className="pdf-virtual-pages"
             style={{
-              height: Math.max(0, contentHeight ?? 0),
-              width: Math.max(viewport.width, ...widths),
+              height: single
+                ? (currentMetrics?.value.height ?? viewport.height)
+                : geometry.height,
+              width: single
+                ? Math.max(viewport.width, currentMetrics?.value.width ?? 0)
+                : geometry.width,
             }}
           >
             {rendered.map((index) => (
@@ -677,9 +719,9 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
                 index={index}
                 current={index === view.page}
                 label={labels[index] ?? ''}
-                top={single ? 0 : offsets[index]}
+                {...(single ? { top: 0 } : geometry.position(index))}
                 view={view}
-                width={viewport.width}
+                width={pageWidth}
                 height={viewport.height}
                 reduced={state.reduced_cache}
                 platform={platform}
@@ -720,6 +762,15 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
           opener={opener.current}
           className="pdf-tools"
         >
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setPresentation(beginPresentation());
+              setTask(null);
+            }}
+          >
+            Present fullscreen
+          </Button>
           <p>
             Current zoom:{' '}
             {effectiveScale === null
@@ -800,6 +851,27 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
             <Button type="submit">Apply zoom</Button>
           </form>
           <Field
+            id="pdf-axis"
+            label="Scroll direction"
+            control={
+              <Select
+                value={view.axis ?? 'vertical'}
+                disabled={view.layout === 'single'}
+                onChange={(event) =>
+                  controller.setView({
+                    axis:
+                      event.target.value === 'horizontal'
+                        ? 'horizontal'
+                        : 'vertical',
+                  })
+                }
+              >
+                <option value="vertical">Vertical</option>
+                <option value="horizontal">Horizontal</option>
+              </Select>
+            }
+          />
+          <Field
             id="pdf-layout"
             label="Page layout"
             control={
@@ -813,6 +885,8 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
               >
                 <option value="continuous">Continuous</option>
                 <option value="single">Single page</option>
+                <option value="spread">Facing pages</option>
+                <option value="cover">Facing pages with separate cover</option>
               </Select>
             }
           />
@@ -831,7 +905,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
                 navigationTools.current?.open('outline', event.currentTarget)
               }
             >
-              Outline
+              Document details
             </Button>
             <Button
               variant="secondary"
@@ -914,11 +988,14 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
         />
         <PdfNavigationTools
           ref={navigationTools}
+          session={session}
+          onProperties={(target) => callbacks.current.onOpenMetadata?.(target)}
           controller={controller}
           state={state}
           externalLinkGateway={externalLinkGateway}
           onLabels={setLabels}
           onMatch={(match) => {
+            savedSelection.current = null;
             setSelectedMatch(match);
             controller.navigate(match.page);
           }}

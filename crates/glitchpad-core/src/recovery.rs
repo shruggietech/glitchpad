@@ -10,7 +10,11 @@ use crate::detection::TextProfile;
 
 /// Recovery record schema understood by this release.
 pub const RECOVERY_SCHEMA_VERSION: u16 = 1;
-/// Maximum UTF-8 payload size accepted by one recovery record.
+/// Detached PDF snapshots have a distinct checksum domain and are opaque to older clients.
+pub const PDF_RECOVERY_SCHEMA_VERSION: u16 = 2;
+/// Base64 for a 16 MiB document plus at most 10,000 stable IDs and envelope fields.
+pub const MAX_PDF_RECOVERY_CONTENT_BYTES: usize = 23 * 1024 * 1024;
+/// Maximum UTF-8 payload size accepted by one text recovery record.
 pub const MAX_RECOVERY_CONTENT_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum number of Unicode scalar values in a recovery display hint.
 pub const MAX_RECOVERY_DISPLAY_HINT_CHARS: usize = 255;
@@ -49,6 +53,8 @@ pub struct RecoveryRecordInput<'a> {
 #[derive(Clone, JsonSchema, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryRecordDraft {
+    #[serde(default)]
+    pub pdf: bool,
     pub record_id: String,
     pub display_hint: String,
     pub source_identity_evidence: String,
@@ -70,6 +76,7 @@ impl RecoveryRecordDraft {
     /// Returns a bounded, content-free validation classification.
     pub fn into_record(self) -> Result<RecoveryRecord, RecoveryValidationError> {
         let Self {
+            pdf,
             record_id,
             display_hint,
             source_identity_evidence,
@@ -82,19 +89,22 @@ impl RecoveryRecordDraft {
             content,
             eviction_eligible,
         } = self;
-        RecoveryRecord::new(RecoveryRecordInput {
-            record_id,
-            display_hint,
-            source_identity_evidence: source_identity_evidence.as_bytes(),
-            base_revision_evidence: base_revision_evidence.as_bytes(),
-            saved_session_revision,
-            snapshot_session_revision,
-            text_profile,
-            created_unix_ms,
-            updated_unix_ms,
-            content,
-            eviction_eligible,
-        })
+        RecoveryRecord::build(
+            RecoveryRecordInput {
+                record_id,
+                display_hint,
+                source_identity_evidence: source_identity_evidence.as_bytes(),
+                base_revision_evidence: base_revision_evidence.as_bytes(),
+                saved_session_revision,
+                snapshot_session_revision,
+                text_profile,
+                created_unix_ms,
+                updated_unix_ms,
+                content,
+                eviction_eligible,
+            },
+            pdf,
+        )
     }
 }
 
@@ -125,10 +135,14 @@ impl RecoveryRecord {
     ///
     /// Returns a stable validation failure when the identifier, revision, content, or timestamp bounds are invalid.
     pub fn new(input: RecoveryRecordInput<'_>) -> Result<Self, RecoveryValidationError> {
+        Self::build(input, false)
+    }
+
+    fn build(input: RecoveryRecordInput<'_>, pdf: bool) -> Result<Self, RecoveryValidationError> {
         if !is_lowercase_uuid(&input.record_id) {
             return Err(RecoveryValidationError::InvalidRecordId);
         }
-        if input.content.len() > MAX_RECOVERY_CONTENT_BYTES {
+        if input.content.len() > recovery_limit(pdf) {
             return Err(RecoveryValidationError::ContentTooLarge);
         }
         if input.snapshot_session_revision <= input.saved_session_revision {
@@ -142,9 +156,13 @@ impl RecoveryRecord {
             .checked_add(MAX_RECOVERY_LIFETIME_MS)
             .ok_or(RecoveryValidationError::TimestampOverflow)?;
 
-        let content_sha256 = recovery_content_hash(input.content.as_bytes());
+        let content_sha256 = snapshot_hash(pdf, input.content.as_bytes());
         Ok(Self {
-            schema_version: RECOVERY_SCHEMA_VERSION,
+            schema_version: if pdf {
+                PDF_RECOVERY_SCHEMA_VERSION
+            } else {
+                RECOVERY_SCHEMA_VERSION
+            },
             record_id: input.record_id,
             display_hint: sanitize_display_hint(&input.display_hint),
             source_identity_hash: recovery_source_hash(input.source_identity_evidence),
@@ -167,7 +185,8 @@ impl RecoveryRecord {
     ///
     /// Returns a deterministic, content-free classification for unsupported, malformed, expired, or corrupt records.
     pub fn validate_at(&self, now_unix_ms: u64) -> Result<(), RecoveryValidationError> {
-        if self.schema_version != RECOVERY_SCHEMA_VERSION {
+        let pdf = self.schema_version == PDF_RECOVERY_SCHEMA_VERSION;
+        if !pdf && self.schema_version != RECOVERY_SCHEMA_VERSION {
             return Err(RecoveryValidationError::UnsupportedSchema);
         }
         if !is_lowercase_uuid(&self.record_id) {
@@ -176,7 +195,7 @@ impl RecoveryRecord {
         if self.display_hint != sanitize_display_hint(&self.display_hint) {
             return Err(RecoveryValidationError::InvalidDisplayHint);
         }
-        if self.content.len() > MAX_RECOVERY_CONTENT_BYTES {
+        if self.content.len() > recovery_limit(pdf) {
             return Err(RecoveryValidationError::ContentTooLarge);
         }
         if self.snapshot_session_revision <= self.saved_session_revision {
@@ -203,10 +222,26 @@ impl RecoveryRecord {
         {
             return Err(RecoveryValidationError::InvalidHash);
         }
-        if self.content_sha256 != recovery_content_hash(self.content.as_bytes()) {
+        if self.content_sha256 != snapshot_hash(pdf, self.content.as_bytes()) {
             return Err(RecoveryValidationError::ChecksumMismatch);
         }
         Ok(())
+    }
+}
+
+fn recovery_limit(pdf: bool) -> usize {
+    if pdf {
+        MAX_PDF_RECOVERY_CONTENT_BYTES
+    } else {
+        MAX_RECOVERY_CONTENT_BYTES
+    }
+}
+
+fn snapshot_hash(pdf: bool, content: &[u8]) -> String {
+    if pdf {
+        domain_hash(b"glitchpad:recovery:pdf:v2\0", content)
+    } else {
+        recovery_content_hash(content)
     }
 }
 

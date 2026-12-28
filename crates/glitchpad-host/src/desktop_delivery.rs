@@ -171,6 +171,11 @@ impl DesktopDeliveryQueue {
         Ok(accepted)
     }
 
+    pub(crate) fn register_pdf_copy(&self, source: &SourceId) -> Result<(), CoreError> {
+        self.lock()?.delivered_sources.insert(source.0.clone());
+        Ok(())
+    }
+
     /// Releases duplicate tracking after its native source is closed.
     ///
     /// # Errors

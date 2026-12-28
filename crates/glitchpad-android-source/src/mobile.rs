@@ -93,6 +93,50 @@ impl<R: Runtime> AndroidSource<R> {
             .map_err(|error| error.to_string())
     }
 
+    /// Opens the PDF-only picker with ordered, temporary read access.
+    ///
+    /// # Errors
+    /// Returns the bridge failure on cancellation or an incomplete selection.
+    pub fn open_pdf_imports(&self) -> Result<DeliveryBatch, String> {
+        self.0
+            .run_mobile_plugin("openPdfImports", ())
+            .map_err(|error| error.to_string())
+    }
+
+    /// Creates an independent, verified PDF destination.
+    ///
+    /// # Errors
+    /// Returns a bridge failure if the grant, write or exact readback fails.
+    pub fn save_pdf_copy(
+        &self,
+        request: &str,
+        encoded: &str,
+        export: bool,
+    ) -> Result<SaveAsResponse, String> {
+        self.0
+            .run_mobile_plugin(
+                "saveAs",
+                crate::models::PdfCreateRequest {
+                    media_type: "application/pdf",
+                    suggested_name: if export { "pages.pdf" } else { "edited.pdf" },
+                    pdf_base64: encoded,
+                    pdf_request: request,
+                    pdf_export: export,
+                },
+            )
+            .map_err(|error| error.to_string())
+    }
+
+    /// Marks a pending picker as cancelled. The original invocation reports the actual outcome.
+    pub fn cancel_pdf_save(&self, request: &str) {
+        let _ = self.0.run_mobile_plugin::<()>(
+            "cancelPdfSave",
+            crate::models::ImageExportCancelRequest {
+                request_id: request,
+            },
+        );
+    }
+
     /// Reads one bounded native range.
     ///
     /// # Errors

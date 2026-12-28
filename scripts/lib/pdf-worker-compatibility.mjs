@@ -83,6 +83,35 @@ export function transformPdfWorker(code) {
     'this.#readBlock();\n    } catch (ex) {',
     'this.#readBlock();\n    } catch (ex) {\n      if (this.glitchpadStrict) throw ex;',
   );
+  // The page writer uses a separate instance of this same isolated worker.
+  // Leave reader allocations untouched when there is no active writer.
+  edit(
+    'const buffer2 = new Uint8Array(size);',
+    '__glitchpadWriter.budget?.decode(size); const buffer2 = new Uint8Array(size);',
+  );
+  edit(
+    'const array = new Uint8Array(totalLength);',
+    '__glitchpadWriter.budget?.output(totalLength); const array = new Uint8Array(totalLength);',
+  );
+  edit(
+    'await writeObject(ref, data, buffer, xref);',
+    'await writeObject(ref, data, buffer, xref); __glitchpadWriter.budget?.append(buffer);',
+  );
+  edit(
+    'const infoMap = this.#makeInfo();',
+    'const infoMap = this.glitchpadInfo ?? this.#makeInfo();',
+  );
+  edit(
+    'if (!isFilterZeroCompressedObject && !cryptFilterName',
+    'if (!__glitchpadWriter.budget && !isFilterZeroCompressedObject && !cryptFilterName',
+  );
+  edit(
+    'newDestinations.set(key, dest);',
+    'newDestinations.set(key, dest); if (__glitchpadWriter.budget) documentData.usedNamedDestinations.add(key);',
+  );
+  const writer = fileURLToPath(
+    new URL('./pdf-writer.mjs', import.meta.url),
+  ).replaceAll('\\', '/');
   const offset = code.indexOf(importBlock);
   if (offset < 0 || code.indexOf(importBlock, offset + 1) >= 0)
     throw new Error('PDF static decoder transform occurrence mismatch');
@@ -96,6 +125,9 @@ export function transformPdfWorker(code) {
   ).replaceAll('\\', '/');
   return [
     '/*! Glitchpad modifies the Mozilla PDF.js worker to constrain file inspection, decoding and execution. */',
+    'import {installPdfWriter as __glitchpadInstallWriter} from ' +
+      JSON.stringify(writer) +
+      ';',
     'import {pdfAttachmentCatalog as __glitchpadPdfAttachments} from ' +
       JSON.stringify(
         fileURLToPath(
@@ -113,6 +145,8 @@ export function transformPdfWorker(code) {
     code.slice(0, offset) +
       replacement +
       code.slice(offset + importBlock.length),
+    'const __glitchpadWriter = {LocalPdfManager,PDFEditor,Dict,Name,Ref,BaseStream,PasswordException,stringToAsciiOrUTF16BE,stringToPDFString,setVerbosityLevel};',
+    "if (typeof self !== 'undefined' && typeof __glitchpadInstallWriter === 'function') __glitchpadInstallWriter(self,__glitchpadWriter);",
   ].join('\n');
 }
 

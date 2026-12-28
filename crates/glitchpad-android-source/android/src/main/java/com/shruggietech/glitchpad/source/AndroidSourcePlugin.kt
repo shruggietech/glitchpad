@@ -50,6 +50,7 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
   private val rejections = ArrayBlockingQueue<String>(MAX_PENDING_REJECTIONS)
   private val sources = ConcurrentHashMap<String, NativeSource>()
   private val imageExports = ImageExportCancellations()
+  private val pdfSaves = ImageExportCancellations()
   private val pdfPrintStore by lazy { PdfPrintStore(File(activity.cacheDir, "pdf-print-v1")) }
   private val streams = ConcurrentHashMap<String, NativeStream>()
   private val restoration = RestorationStore(activity)
@@ -217,6 +218,38 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun openPdfImports(invoke: Invoke) {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+      .addCategory(Intent.CATEGORY_OPENABLE)
+      .setType("application/pdf")
+      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try { startActivityForResult(invoke, intent, "pdfImportsResult") }
+    catch (error: Exception) { invoke.reject("picker_failed") }
+  }
+
+  @ActivityCallback
+  fun pdfImportsResult(invoke: Invoke, result: ActivityResult) {
+    if (result.resultCode == Activity.RESULT_CANCELED) return invoke.reject("picker_cancelled")
+    if (result.resultCode != Activity.RESULT_OK) return invoke.reject("picker_failed")
+    ioExecutor.execute {
+      val acquired = mutableListOf<String>()
+      runCatching {
+        val deliveries = JSArray()
+        for (candidate in DeliveryPolicy.pdfImports(result.data)) {
+          val item = acquire(candidate).getOrThrow()
+          acquired.add(item.optString("bridgeToken"))
+          deliveries.put(item)
+        }
+        JSObject().put("deliveries", deliveries).put("rejections", JSArray())
+      }.onSuccess { invoke.resolve(it) }.onFailure {
+        for (token in acquired) sources.remove(token)
+        invoke.reject(code(it))
+      }
+    }
+  }
+
+  @Command
   fun readRange(invoke: Invoke) {
     val args = invoke.parseArgs(ReadArgs::class.java)
     if (args.offset < 0 || args.length < 0 || args.length > MAX_CHUNK_BYTES) {
@@ -350,23 +383,38 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun cancelPdfSave(invoke: Invoke) {
+    val args = invoke.parseArgs(ImageExportCancelArgs::class.java)
+    runCatching { pdfSaves.cancel(args.requestId) }.getOrElse { return invoke.reject(code(it)) }
+    invoke.resolve()
+  }
+
+  @Command
   fun saveAs(invoke: Invoke) {
     val args = invoke.parseArgs(PickerArgs::class.java)
     runCatching { DocumentWritePolicy.payload(args.bytes?.size ?: 0, args.suggestedName ?: "document", args.mediaType) }
       .onFailure { return invoke.reject(code(it)) }
     if (args.protectedBridgeToken != null && !sources.containsKey(args.protectedBridgeToken)) return invoke.reject("source_not_found")
-    val transientExport = DocumentWritePolicy.transientExport(args.mediaType, args.protectedBridgeToken)
+    val transientExport = args.pdfExport || DocumentWritePolicy.transientExport(args.mediaType, args.protectedBridgeToken)
     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
       .addCategory(Intent.CATEGORY_OPENABLE)
       .setType(args.mediaType ?: "application/octet-stream")
       .putExtra(Intent.EXTRA_TITLE, args.suggestedName ?: "document")
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     if (!transientExport) intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+    args.pdfRequest?.let { request ->
+      val encoded = args.pdfBase64 ?: return invoke.reject("invalid_input")
+      if (encoded.length > ((MAX_SAVE_BYTES / 2 + 2) / 3) * 4) return invoke.reject("budget_exceeded")
+      runCatching { pdfSaves.register(request) }.getOrElse {
+        return invoke.reject(if (it.message == "export_cancelled") "picker_cancelled" else "operation_pending")
+      }
+    }
     observeSave(SaveObservationStage.PICKER_LAUNCH_REQUESTED)
     try {
       startActivityForResult(invoke, intent, "saveAsResult")
       observeSave(SaveObservationStage.PICKER_LAUNCH_RETURNED)
     } catch (error: Exception) {
+      args.pdfRequest?.let(pdfSaves::finish)
       observeSave(SaveObservationStage.PICKER_LAUNCH_FAILED)
       invoke.reject("picker_failed")
     }
@@ -451,7 +499,9 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
 
   @ActivityCallback
   fun saveAsResult(invoke: Invoke, result: ActivityResult) {
+    val args = invoke.parseArgs(PickerArgs::class.java)
     if (result.resultCode == Activity.RESULT_CANCELED) {
+      args.pdfRequest?.let(pdfSaves::finish)
       observeSave(SaveObservationStage.RESULT_CANCELLED)
       observeSave(SaveObservationStage.CANCEL_REJECT_REQUESTED)
       invoke.reject("picker_cancelled")
@@ -459,17 +509,18 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     if (result.resultCode != Activity.RESULT_OK) {
+      args.pdfRequest?.let(pdfSaves::finish)
       observeSave(SaveObservationStage.RESULT_OTHER)
       return invoke.reject("picker_failed")
     }
     observeSave(SaveObservationStage.RESULT_OK)
-    val args = invoke.parseArgs(PickerArgs::class.java)
-    val transientExport = DocumentWritePolicy.transientExport(args.mediaType, args.protectedBridgeToken)
-    val bytes = args.bytes?.let { raw -> ByteArray(raw.size) { raw[it].toByte() } } ?: ByteArray(0)
+    val transientExport = args.pdfExport || DocumentWritePolicy.transientExport(args.mediaType, args.protectedBridgeToken)
     ioExecutor.execute {
       var started = false
       var destination: Uri? = null
       runCatching {
+        val bytes = args.pdfBase64?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+          ?: args.bytes?.let { raw -> ByteArray(raw.size) { raw[it].toByte() } } ?: ByteArray(0)
         DocumentWritePolicy.payload(bytes.size, args.suggestedName ?: "document", args.mediaType)
         val candidate = DeliveryPolicy.pickerResult(result.data, DeliveryKind.CREATE_RESULT).getOrThrow()
         destination = candidate.uri
@@ -486,18 +537,23 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
         // rw does not truncate: metadata and descriptor must independently agree this is a new empty destination.
         activity.contentResolver.openFileDescriptor(candidate.uri, "rw", CancellationSignal())?.use { descriptor ->
           DocumentWritePolicy.descriptorSize(descriptor.statSize)
+          // The provider write is the commit boundary. Always reconcile its readback once started.
+          args.pdfRequest?.let { if (pdfSaves.flag(it)?.get() != false) throw IllegalStateException("picker_cancelled") }
           if (args.protectedBridgeToken != null && !sources.containsKey(args.protectedBridgeToken)) throw IllegalStateException("source_not_found")
           started = true
           java.io.FileOutputStream(descriptor.fileDescriptor).use { output -> output.write(bytes); output.flush(); descriptor.fileDescriptor.sync() }
           descriptor.checkError()
         } ?: throw IllegalStateException("provider_unavailable")
-        val observed = activity.contentResolver.openInputStream(candidate.uri)?.use { it.readBytes(MAX_SAVE_BYTES + 1) }
+        activity.contentResolver.openInputStream(candidate.uri)?.use { DocumentWritePolicy.verifyStream(bytes, it) }
           ?: throw IllegalStateException("provider_unavailable")
-        DocumentWritePolicy.verified(bytes, observed)
         val grant = if (transientExport) candidate.copy(persistenceOffered = false) else candidate
         acquire(grant).getOrThrow() to bytes.size
-      }.onSuccess { (delivery, count) -> invoke.resolve(JSObject().put("delivery", delivery).put("byteCount", count)) }
+      }.onSuccess { (delivery, count) ->
+        args.pdfRequest?.let(pdfSaves::finish)
+        invoke.resolve(JSObject().put("delivery", delivery).put("byteCount", count))
+      }
         .onFailure {
+          args.pdfRequest?.let(pdfSaves::finish)
           // Cleanup never deletes a refused source/alias or a destination we did not write.
           if (started) destination?.let { uri -> runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) } }
           invoke.reject(code(it))
@@ -854,7 +910,7 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
       if (newlyPersistedModes != 0) {
         runCatching { activity.contentResolver.releasePersistableUriPermission(candidate.uri, newlyPersistedModes) }
       }
-      if (permissionModes(previousPermission) == 0) restoration.remove(candidate.uri)
+      if (persistModes != 0 && permissionModes(previousPermission) == 0) restoration.remove(candidate.uri)
       throw it
     }
     val heldModes = permissionModes(persisted)
@@ -1013,15 +1069,3 @@ private const val HEX_DIGITS = "0123456789abcdef"
 
 private inline fun <T, R> Result<T>.flatMap(transform: (T) -> Result<R>): Result<R> =
   fold(transform, Result.Companion::failure)
-
-private fun java.io.InputStream.readBytes(maximum: Int): ByteArray {
-  val output = java.io.ByteArrayOutputStream()
-  val buffer = ByteArray(8192)
-  while (output.size() <= maximum) {
-    val read = read(buffer)
-    if (read < 0) break
-    output.write(buffer, 0, read)
-  }
-  if (output.size() > maximum) throw IllegalStateException("write_verification_failed")
-  return output.toByteArray()
-}

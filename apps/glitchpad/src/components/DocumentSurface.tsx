@@ -38,6 +38,7 @@ import type { MetadataContribution } from '../domain/metadata';
 import { DocumentErrorBoundary } from './DocumentErrorBoundary';
 
 interface DocumentSurfaceProps {
+  pdfOrganizer?: import('../domain/pdf-edits').PdfOrganizerBinding;
   onPdfChange?: (
     id: string,
     expectedRevision: number,
@@ -105,6 +106,7 @@ export const DocumentSurface = forwardRef<
     onOpenMetadata,
     onMetadataContribution,
     onImageChange,
+    pdfOrganizer,
     onPdfChange,
   },
   ref,
@@ -232,6 +234,7 @@ export const DocumentSurface = forwardRef<
         ref={ref}
         key={session.id}
         session={session}
+        pdfOrganizer={pdfOrganizer}
         onPdfChange={onPdfChange}
         onOpenMetadata={onOpenMetadata}
         externalLinkGateway={externalLinkGateway}

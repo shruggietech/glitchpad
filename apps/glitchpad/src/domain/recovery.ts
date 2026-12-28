@@ -64,6 +64,9 @@ export const canSaveInPlace = (session: ShellSession): boolean => {
   return (
     (integrity === 'dirty' || integrity === 'saving') &&
     (session.source_state ?? 'available') === 'available' &&
+    (!session.pdf_document ||
+      (session.source.kind === 'file' &&
+        session.source.capabilities.replace_atomically)) &&
     session.source.capabilities.write &&
     session.source.capabilities.revalidate
   );

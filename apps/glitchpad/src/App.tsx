@@ -80,6 +80,7 @@ import {
   type MarkdownLocalAssetGateway,
 } from './domain/markdown-gateway';
 import { useDocumentVisibility } from './domain/use-document-visibility';
+import { usePdfOperations } from './domain/use-pdf-operations';
 import { useRecovery } from './domain/use-recovery';
 import {
   browserClipboardGateway,
@@ -360,6 +361,25 @@ export function App({
   );
   const openDesktopSourceIdsRef = useRef(new Set<string>());
   const openAndroidSourceIdsRef = useRef(new Set<string>());
+  const pdfOperations = usePdfOperations({
+    state,
+    dispatch,
+    flush: () => recovery.flush(),
+    status: setCommandStatus,
+    track(source, release) {
+      const android = source.descriptor.kind === 'document_uri';
+      if (release) {
+        const gateway = android
+          ? selectedAndroidDeliveryGateway
+          : selectedDesktopDeliveryGateway;
+        void gateway?.close(source.source_id).catch(() => undefined);
+      } else
+        (android
+          ? openAndroidSourceIdsRef
+          : openDesktopSourceIdsRef
+        ).current.add(source.source_id);
+    },
+  });
   const pendingDesktopDeliveryProbesRef = useRef(new Map<string, number[]>());
   useEffect(() => {
     void reportDesktopLifecycleProbe('shell-ready').catch(() => undefined);
@@ -391,7 +411,11 @@ export function App({
         if (result.status === 'duplicate' && result.source) {
           dispatch({
             type: 'activate',
-            id: `desktop-${result.source.source_id}`,
+            id:
+              stateRef.current.sessions.find(
+                (s) =>
+                  s.pdf_document && s.source_id === result.source?.source_id,
+              )?.id ?? `desktop-${result.source.source_id}`,
           });
           await reportDesktopLifecycleProbe(
             'delivery-ready',
@@ -490,7 +514,9 @@ export function App({
       state.sessions
         .filter(
           (session) =>
-            session.source_id && session.id === `desktop-${session.source_id}`,
+            session.source_id &&
+            (session.id === `desktop-${session.source_id}` ||
+              (session.pdf_document && session.source.kind === 'file')),
         )
         .map((session) => session.source_id as string),
     );
@@ -1021,6 +1047,21 @@ export function App({
         (s) => s.id === stateRef.current.activeId,
       ) ?? null;
     const target = current();
+    if (
+      target?.pdf_document &&
+      command.enabled &&
+      target.id === command.targetSessionId &&
+      target.revision === command.targetRevision &&
+      (command.id === 'undo' ||
+        command.id === 'redo' ||
+        command.id === 'save' ||
+        command.id === 'save_as')
+    ) {
+      await pdfOperations.invoke(target, {
+        op: command.id === 'save_as' ? 'saveAs' : command.id,
+      });
+      return;
+    }
     const result = await performCommand(command, current, async () => {
       if (!target) return false;
       if (command.id === 'save' || command.id === 'save_as') {
@@ -1257,12 +1298,14 @@ export function App({
       .then((record) => {
         dispatch({
           type: 'open',
-          session: projectRecoveredSession({
-            inventory: recoveryCandidate,
-            content: record.content,
-            snapshot_session_revision: record.snapshot_session_revision,
-            text_profile: record.text_profile,
-          }),
+          session:
+            record.restoredPdf ??
+            projectRecoveredSession({
+              inventory: recoveryCandidate,
+              content: record.content,
+              snapshot_session_revision: record.snapshot_session_revision,
+              text_profile: record.text_profile,
+            }),
         });
       })
       .catch(() => {
@@ -1287,6 +1330,19 @@ export function App({
     ) {
       setCommandStatus('');
       dispatch({ type: 'resolve_transition', decision });
+      return;
+    }
+    if (
+      session.pdf_document &&
+      (decision === 'save' || decision === 'save_as')
+    ) {
+      if (pdfOperations.busy(session.id)) return;
+      dispatch({ type: 'resolve_transition', decision });
+      void pdfOperations.invoke(
+        session,
+        { op: decision === 'save' ? 'save' : 'saveAs' },
+        true,
+      );
       return;
     }
     if (
@@ -1405,7 +1461,11 @@ export function App({
     const id = modifier
       ? (
           {
-            s: 'save',
+            s:
+              activeSession?.pdf_document &&
+              (event.shiftKey || !canSaveInPlace(activeSession))
+                ? 'save_as'
+                : 'save',
             c: 'copy',
             f: 'search',
             g: 'go_to_line',
@@ -1757,6 +1817,7 @@ export function App({
               localAssetGateway={localAssetGateway}
               onOpenMetadata={openMetadata}
               onMetadataContribution={publishMetadata}
+              pdfOrganizer={pdfOperations.binding(activeSession)}
               onPdfChange={(id, expectedRevision, pdf) =>
                 dispatch({ type: 'update_pdf', id, expectedRevision, pdf })
               }

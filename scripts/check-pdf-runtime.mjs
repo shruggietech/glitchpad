@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import {
+  serializePdfObjects,
+  createPdfFixture,
+} from './generate-pdf-fixtures.mjs';
+import { readPageOrder } from './lib/check-pdf-pages.mjs';
 import { installDocx } from './check-docx-reader.mjs';
 import { checkPdfConformanceCorpus } from './check-pdf-conformance-corpus.mjs';
 import { once } from 'node:events';
@@ -297,6 +302,45 @@ try {
     window.Worker = ObservedWorker;
     window.__TAURI_INTERNALS__.invoke = async function (command, args) {
       args = args || {};
+      if (command === 'choose_pdf_imports' && window.__pdfImports) {
+        return Object.keys(window.__pdfImports).map(function (id) {
+          var imported = JSON.parse(JSON.stringify(summary));
+          imported.source_id = id;
+          imported.descriptor.byte_length =
+            imported.external_revision.byte_length =
+              window.__pdfImports[id].length;
+          return imported;
+        });
+      }
+      var input = window.__pdfImports && window.__pdfImports[args.sourceId];
+      if (input && command === 'revalidate_android_source')
+        return {
+          source_id: args.sourceId,
+          status: 'match',
+          current: Object.assign({}, revision, { byte_length: input.length }),
+        };
+      if (input && command === 'read_android_range')
+        return [1].concat(
+          Array.from(input.slice(args.offset, args.offset + args.length)),
+        );
+      if (command === 'save_pdf' && window.__pdfOutputs) {
+        var request = args.request;
+        var destination = JSON.parse(JSON.stringify(summary));
+        var length = atob(request.bytes_base64).length;
+        destination.source_id = 'result-' + window.__pdfOutputs.length;
+        destination.descriptor.byte_length =
+          destination.external_revision.byte_length = length;
+        window.__pdfOutputs.push({
+          export: request.export,
+          encoded: request.bytes_base64,
+        });
+        return {
+          request_id: request.request_id,
+          session_revision: request.session_revision,
+          byte_count: length,
+          source: destination,
+        };
+      }
       if (command === 'open_android_document') return summary;
       if (command === 'identify_image_source') return null;
       if (command === 'identify_pdf_source') return true;
@@ -1067,6 +1111,143 @@ try {
   await page.click('button[aria-label="Close Document details"]');
   await page.click('button[aria-label="Close PDF tools"]');
   await closeCase();
+  const organize = async (label) => {
+    const found = await page.evaluate(function (label) {
+      var node = Array.from(
+        document.querySelectorAll('.pdf-tools button,.pdf-organizer button'),
+      ).find(function (button) {
+        return button.textContent.trim() === label;
+      });
+      if (!node || node.disabled) return false;
+      node.focus();
+      return true;
+    }, label);
+    assert.ok(found, 'Unavailable PDF command ' + label);
+    await page.keyboard.press('Enter');
+  };
+  const waitForEdit = async (expected) => {
+    await page.waitForFunction(
+      function (text) {
+        var dialog = document.querySelector('.pdf-organizer');
+        if (!dialog) return false;
+        if (dialog.innerText.includes(text)) return true;
+        var result = dialog.querySelector('[role=status]');
+        if (
+          result &&
+          /could not|cannot|would break|exceeds|failed/i.test(result.innerText)
+        )
+          throw new Error(result.innerText);
+        return false;
+      },
+      { timeout: 15000 },
+      expected,
+    );
+  };
+  const editingInput = createPdfFixture({ hostile: false, padding: 0 });
+  await openCase('editing.pdf', editingInput.length, editingInput);
+  await page.waitForSelector('[data-pdf-ready=true]');
+  await page.click('button[aria-label="More PDF tools"]');
+  await page.waitForSelector('.pdf-tools');
+  await organize('Organize pages');
+  await page.waitForSelector('#pdf-page-range');
+  await page.type('#pdf-page-range', '1,3');
+  await organize('Select pages');
+  await waitForEdit('2 of 4 pages selected');
+  await organize('Move pages');
+  await waitForEdit('Pages updated.');
+  await organize('Undo');
+  await page.waitForFunction(
+    "document.querySelector('.pdf-organizer') && Array.from(document.querySelectorAll('.pdf-organizer button')).some(function(b){return b.textContent==='Redo'&&!b.disabled;})",
+  );
+  await organize('Redo');
+  await page.waitForFunction(
+    'document.querySelector(\'[data-pdf-position="3"][aria-pressed=true]\')',
+  );
+  await organize('Remove pages');
+  await waitForEdit('0 of 2 pages selected');
+  await organize('Undo');
+  await waitForEdit('2 of 4 pages selected');
+  await page.evaluate(function () {
+    window.__pdfOutputs = [];
+  });
+  await page.tap('[data-pdf-position="1"]');
+  await waitForEdit('3 of 4 pages selected');
+  await organize('Export pages');
+  await waitForEdit('Selected pages exported.');
+  const insert = [5, 6].map((index) => {
+    const stream =
+      'BT /F1 14 Tf 30 100 Td (compatibility page ' + index + ') Tj ET';
+    return serializePdfObjects(
+      [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 450 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+        '<< /Length ' +
+          stream.length +
+          ' >>\nstream\n' +
+          stream +
+          '\nendstream',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>',
+        '<< /Title (Inserted document) >>',
+      ],
+      1,
+      6,
+    ).toString('base64');
+  });
+  await page.evaluate(function (inputs) {
+    window.__pdfImports = {};
+    inputs.forEach(function (encoded, index) {
+      window.__pdfImports['picked-' + index] = Uint8Array.from(
+        atob(encoded),
+        function (c) {
+          return c.charCodeAt(0);
+        },
+      );
+    });
+  }, insert);
+  await page.type('#pdf-insert-after', '1');
+  await organize('Insert PDFs');
+  await waitForEdit('3 of 6 pages selected');
+  await organize('Save As');
+  await waitForEdit('PDF saved and verified.');
+  const outputs = await page.evaluate(function () {
+    return window.__pdfOutputs;
+  });
+  assert.deepEqual(
+    outputs.map((o) => o.export),
+    [true, false],
+  );
+  const readback = [];
+  for (const result of outputs)
+    readback.push(await readPageOrder(Buffer.from(result.encoded, 'base64')));
+  assert.deepEqual(readback, [
+    [2, 1, 3],
+    [2, 5, 6, 4, 1, 3],
+  ]);
+  corpus.push({ name: 'page_organization', outcome: 'verified', readback });
+  await page.click('button[aria-label="Close Organize pages"]');
+  await closeCase();
+  // Reopen both byte streams as independent documents with fresh source IDs.
+  for (const [index, result] of outputs.entries()) {
+    const saved = Buffer.from(result.encoded, 'base64');
+    await openCase('reopened-' + index + '.pdf', saved.length, saved);
+    await page.waitForFunction(
+      function (count) {
+        return (
+          document.querySelector('[data-pdf-ready=true]') &&
+          document.body.innerText.includes('1 / ' + count) &&
+          document.body.innerText.includes('compatibility page 2')
+        );
+      },
+      { timeout: 15000 },
+      readback[index].length,
+    );
+    await closeCase();
+  }
+  await page.evaluate(function () {
+    window.__pdfOutputs = null;
+    window.__pdfImports = null;
+  });
   await openCase('s049-large.pdf');
   await page.waitForSelector('[data-pdf-ready=true]');
   await page.click('button[aria-label="Go to page"]');

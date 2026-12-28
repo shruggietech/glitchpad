@@ -149,7 +149,7 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
   return {
     async available() {
       return (
-        session.source_id !== null &&
+        session.source_id != null &&
         session.external_revision !== null &&
         (await invoke<boolean>('pdf_print_available')) === true
       );

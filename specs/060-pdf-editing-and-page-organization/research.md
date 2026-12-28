@@ -1,0 +1,7 @@
+# Decisions • 2026-12-28
+
+1. Keep the pinned PDF.js worker and extend the existing version-checked adapter. Page extraction alone may omit catalog data and merge labels. Inspect relationships and reopen the result. Refuse unsupported graphs before output. A second embedded writer adds licensing and fidelity work. Independent tools are for validation only.
+2. Materialize a verified snapshot per successful edit. A page list layered over the viewer would leave search, thumbnails, printing and export addressing different documents. Immutable snapshots allow exact undo across saves at the cost of a smaller bounded editing envelope.
+3. Reuse the desktop native replacement and provider document paths with dedicated binary payloads. The text save path transcodes data. Require new destinations on Android where atomic replacement is unavailable. Release temporary authority on every exit.
+4. Extend the existing private record with an explicit PDF type and separate checksum domain. Keep the latest verified document, page IDs and base digest. A detached recovered copy has no authority to overwrite, so no source replay or stored credential is necessary. Persisting the whole undo stack would consume the shared quota and retain removed content.
+5. Reuse the task surface and page rendering path. A bounded window, page ranges, a destination field and buttons work without a pointer. Drag is an additional shortcut.

@@ -27,7 +27,17 @@ internal object DocumentWritePolicy {
     if (size != 0L) throw IllegalStateException("destination_conflict")
   }
 
-  fun verified(expected: ByteArray, observed: ByteArray) {
-    if (!expected.contentEquals(observed)) throw IllegalStateException("write_verification_failed")
+  /** Compare the exact payload, reading at most one extra byte even for a misleading provider. */
+  fun verifyStream(expected: ByteArray, input: java.io.InputStream) {
+    val chunk = ByteArray(16 * 1024)
+    var offset = 0
+    while (offset < expected.size) {
+      val count = input.read(chunk, 0, minOf(chunk.size, expected.size - offset))
+      if (count <= 0) throw IllegalStateException("write_verification_failed")
+      for (i in 0 until count) {
+        if (chunk[i] != expected[offset++]) throw IllegalStateException("write_verification_failed")
+      }
+    }
+    if (input.read() != -1) throw IllegalStateException("write_verification_failed")
   }
 }

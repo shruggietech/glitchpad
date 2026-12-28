@@ -119,3 +119,10 @@ export function commitPdf(history: PdfHistory, baseDigest: string): PdfHistory {
     evicted: false,
   };
 }
+
+export async function pdfDigest(bytes: Uint8Array) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes.slice());
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}

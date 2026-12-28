@@ -4,51 +4,33 @@ use glitchpad_core::source::{ExternalRevision, SourceId};
 
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct RecoveryPrint {
-    record_id: uuid::Uuid,
+pub(crate) struct PrintSnapshot {
     cursor: uuid::Uuid,
+    digest: String,
+    // The Android job owner binds the immutable cursor and digest, never the
+    // payload. Only begin and handoff need the underlying document bytes.
+    #[serde(skip_serializing)]
+    bytes_base64: Option<String>,
 }
 
-fn matches_snapshot(schema: u16, content: &str, cursor: uuid::Uuid) -> bool {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    #[derive(serde::Deserialize)]
-    struct Snapshot<'a> {
-        version: u8,
-        cursor: uuid::Uuid,
-        bytes: &'a str,
-    }
-    schema == glitchpad_core::recovery::PDF_RECOVERY_SCHEMA_VERSION
-        && serde_json::from_str::<Snapshot<'_>>(content).is_ok_and(|snapshot| {
-            snapshot.version == 1
-                && snapshot.cursor == cursor
-                && snapshot
-                    .bytes
-                    .get(..8)
-                    .and_then(|prefix| STANDARD.decode(prefix).ok())
-                    .is_some_and(|prefix| prefix.starts_with(b"%PDF-"))
-        })
+fn matches_snapshot(snapshot: &PrintSnapshot) -> Result<bool, CoreError> {
+    use sha2::{Digest, Sha256};
+    let encoded = snapshot.bytes_base64.as_deref().ok_or_else(unavailable)?;
+    let bytes = crate::pdf_save::decode_pdf(encoded)?;
+    Ok(!snapshot.cursor.is_nil() && hex::encode(Sha256::digest(bytes)) == snapshot.digest)
 }
 
-// Never infer source authority from a recovery hint. The private store verifies
-// the checksum, schema and expiry before we compare the selected cursor.
 fn verify_print_source(
     app: &tauri::AppHandle,
     source_id: Option<&SourceId>,
     revision: Option<&ExternalRevision>,
-    recovery: Option<&RecoveryPrint>,
+    snapshot: Option<&PrintSnapshot>,
 ) -> Result<(), CoreError> {
-    use tauri::Manager;
-    let valid = match (source_id, revision, recovery) {
+    let valid = match (source_id, revision, snapshot) {
         (Some(id), Some(expected), None) => {
             crate::images::document_prefix(app, id, expected)?.starts_with(b"%PDF-")
         }
-        (None, None, Some(snapshot)) => {
-            let record = app
-                .state::<crate::RecoveryHostState>()
-                .store()?
-                .load(&snapshot.record_id.to_string())?;
-            matches_snapshot(record.schema_version, &record.content, snapshot.cursor)
-        }
+        (None, None, Some(node)) => matches_snapshot(node)?,
         _ => false,
     };
     if valid { Ok(()) } else { Err(unavailable()) }
@@ -78,7 +60,7 @@ pub(crate) async fn request_pdf_desktop_print(
     app: tauri::AppHandle,
     source_id: Option<SourceId>,
     expected_revision: Option<ExternalRevision>,
-    recovery: Option<RecoveryPrint>,
+    snapshot: Option<PrintSnapshot>,
 ) -> Result<(), CoreError> {
     use tauri::Manager;
     let verified = app.clone();
@@ -87,7 +69,7 @@ pub(crate) async fn request_pdf_desktop_print(
             &verified,
             source_id.as_ref(),
             expected_revision.as_ref(),
-            recovery.as_ref(),
+            snapshot.as_ref(),
         )
     })
     .await
@@ -104,11 +86,18 @@ pub(crate) async fn pdf_print_operation(
     app: tauri::AppHandle,
     source_id: Option<SourceId>,
     expected_revision: Option<ExternalRevision>,
-    recovery: Option<RecoveryPrint>,
+    snapshot: Option<PrintSnapshot>,
     mut request: glitchpad_android_source::models::PdfPrintRequest,
 ) -> Result<glitchpad_android_source::models::PdfPrintResponse, CoreError> {
     use glitchpad_android_source::AndroidSourceExt;
     use sha2::{Digest, Sha256};
+    if snapshot.as_ref().is_some_and(|node| {
+        node.digest.len() != 64
+            || node.bytes_base64.is_some()
+                != matches!(request.operation.as_str(), "begin" | "handoff")
+    }) {
+        return Err(unavailable());
+    }
     if uuid::Uuid::parse_str(&request.request_id).is_err()
         || !["begin", "append", "seal", "handoff", "inspect", "cancel"]
             .contains(&request.operation.as_str())
@@ -118,7 +107,7 @@ pub(crate) async fn pdf_print_operation(
         return Err(unavailable());
     }
     request.owner = hex::encode(Sha256::digest(
-        serde_json::to_vec(&(&source_id, &expected_revision, &recovery))
+        serde_json::to_vec(&(&source_id, &expected_revision, &snapshot))
             .map_err(|_| unavailable())?,
     ));
     crate::android_interactive::run(move || {
@@ -127,7 +116,7 @@ pub(crate) async fn pdf_print_operation(
                 &app,
                 source_id.as_ref(),
                 expected_revision.as_ref(),
-                recovery.as_ref(),
+                snapshot.as_ref(),
             )?;
         }
         app.android_source()
@@ -142,17 +131,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detached_print_requires_a_matching_pdf_snapshot() {
-        let cursor = uuid::Uuid::new_v4();
-        let data = format!(r#"{{"version":1,"cursor":"{cursor}","bytes":"JVBERi0xLjQ="}}"#);
-        assert!(matches_snapshot(2, &data, cursor));
-        assert!(!matches_snapshot(1, &data, cursor));
-        assert!(!matches_snapshot(2, &data, uuid::Uuid::new_v4()));
-        assert!(!matches_snapshot(
-            2,
-            &data.replace("JVBERi0", "ZmFrZSA"),
-            cursor
-        ));
-        assert!(!matches_snapshot(2, "{}", cursor));
+    fn print_requires_a_matching_bounded_pdf_snapshot() {
+        use sha2::{Digest, Sha256};
+        let mut snapshot = PrintSnapshot {
+            cursor: uuid::Uuid::new_v4(),
+            digest: hex::encode(Sha256::digest(b"%PDF-1.4")),
+            bytes_base64: Some("JVBERi0xLjQ=".into()),
+        };
+        assert!(matches_snapshot(&snapshot).unwrap());
+        assert!(
+            !serde_json::to_string(&snapshot)
+                .unwrap()
+                .contains("JVBERi0")
+        );
+        snapshot.bytes_base64 = Some("JVBERi0xLjc=".into());
+        assert!(!matches_snapshot(&snapshot).unwrap());
+        snapshot.bytes_base64 = Some("ZmFrZQ==".into());
+        assert!(matches_snapshot(&snapshot).is_err());
+        snapshot.bytes_base64 = None;
+        assert!(matches_snapshot(&snapshot).is_err());
     }
 }

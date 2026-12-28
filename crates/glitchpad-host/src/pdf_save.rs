@@ -47,6 +47,13 @@ fn failure() -> CoreError {
 }
 
 fn decode(request: &PdfWrite) -> Result<Vec<u8>, CoreError> {
+    if request.replace.is_some() && (request.export || cfg!(target_os = "android")) {
+        return Err(failure());
+    }
+    decode_pdf(&request.bytes_base64)
+}
+
+pub(crate) fn decode_pdf(encoded: &str) -> Result<Vec<u8>, CoreError> {
     let max = if cfg!(target_os = "android") {
         MAX_SAVE_BYTES / 2
     } else {
@@ -60,15 +67,10 @@ fn decode(request: &PdfWrite) -> Result<Vec<u8>, CoreError> {
             true,
         )
     };
-    if request.bytes_base64.len() as u64 > max.div_ceil(3) * 4 {
+    if encoded.len() as u64 > max.div_ceil(3) * 4 {
         return Err(limit());
     }
-    if request.replace.is_some() && (request.export || cfg!(target_os = "android")) {
-        return Err(failure());
-    }
-    let bytes = STANDARD
-        .decode(&request.bytes_base64)
-        .map_err(|_| failure())?;
+    let bytes = STANDARD.decode(encoded).map_err(|_| failure())?;
     if bytes.len() as u64 > max {
         return Err(limit());
     }

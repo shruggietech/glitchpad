@@ -25,9 +25,8 @@ export const PdfPrintTools = forwardRef<
   {
     controller: PdfController;
     session: ShellSession;
-    persistForPrint?: (session: ShellSession) => Promise<void>;
   }
->(function PdfPrintTools({ controller, session, persistForPrint }, ref) {
+>(function PdfPrintTools({ controller, session }, ref) {
   const android = pdfPlatform(session) === 'android';
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
@@ -87,10 +86,6 @@ export const PdfPrintTools = forwardRef<
     let surface: PdfPageSurface | null = null;
     let didHandoff = false;
     try {
-      // Bind the print job to the current private snapshot even before the idle timer.
-      if (session.integrity === 'recovery_only')
-        await persistForPrint?.(session);
-      if (cancel.signal.aborted) throw new Error('print_cancelled');
       await job.begin(pages.length);
       for (let index = 0; index < pages.length; index++) {
         if (cancel.signal.aborted) throw new Error('print_cancelled');

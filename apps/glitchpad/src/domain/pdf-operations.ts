@@ -1,5 +1,6 @@
 import type { DesktopSourceSummary, ShellSession } from './contracts';
 import {
+  pdfDigest,
   appendSnapshot,
   commitPdf,
   currentPdf,
@@ -32,13 +33,6 @@ export interface PdfChange {
   receipt?: DesktopSourceSummary;
 }
 
-async function digest(bytes: Uint8Array) {
-  const hash = await crypto.subtle.digest('SHA-256', bytes.slice());
-  return Array.from(new Uint8Array(hash), (b) =>
-    b.toString(16).padStart(2, '0'),
-  ).join('');
-}
-
 export async function runPdfAction(
   session: ShellSession,
   action: PdfOrganizerAction,
@@ -53,7 +47,7 @@ export async function runPdfAction(
     if (!existing || (action.op === 'save' && !canSaveInPlace(session)))
       return null;
     const { bytes } = currentPdf(existing);
-    const hash = await digest(bytes);
+    const hash = await pdfDigest(bytes);
     const receipt = await savePdf(session, bytes, action.op, signal);
     return receipt ? { history: commitPdf(existing, hash), receipt } : null;
   }
@@ -104,6 +98,7 @@ export async function runPdfAction(
   } else pages = command.pages.map((index) => ids[index]);
   if (result.pageCount !== pages.length)
     throw new Error('serialization_failed');
-  const history = existing ?? initialHistory(source, ids, await digest(source));
+  const history =
+    existing ?? initialHistory(source, ids, await pdfDigest(source));
   return { history: appendSnapshot(history, result.bytes, pages, android) };
 }

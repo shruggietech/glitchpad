@@ -1,5 +1,5 @@
 import { readPdfBlob } from './pdf-compatibility';
-import { currentPdf } from './pdf-edits';
+import { currentPdf, encodePdfBytes, pdfDigest } from './pdf-edits';
 import { pdfPlatform } from './pdf-contract';
 import { invoke } from '@tauri-apps/api/core';
 import type { ShellSession } from './contracts';
@@ -85,21 +85,23 @@ let desktopPrintOwner: string | null = null;
 export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
   const id = createRequestId();
   const android = pdfPlatform(session) === 'android';
-  const recovery =
-    session.integrity === 'recovery_only' &&
-    session.source.kind === 'memory' &&
-    session.pdf_edits
+  // Print the same immutable node the renderer reads, even after a conflict,
+  // revocation or recovery. No private disk write is required to print.
+  const node = session.pdf_edits ? currentPdf(session.pdf_edits) : null;
+  let digest: string | undefined;
+  const binding = (verify: boolean) =>
+    node
       ? {
-          record_id: session.source.identity.token,
-          cursor: currentPdf(session.pdf_edits).id,
+          snapshot: {
+            cursor: node.id,
+            digest,
+            ...(verify ? { bytes_base64: encodePdfBytes(node.bytes) } : {}),
+          },
         }
-      : null;
-  const source = recovery
-    ? { recovery }
-    : {
-        sourceId: session.source_id,
-        expectedRevision: session.external_revision,
-      };
+      : {
+          sourceId: session.source_id,
+          expectedRevision: session.external_revision,
+        };
   let owner: HTMLDivElement | null = null;
   const urls: string[] = [];
   let decoded = 0;
@@ -113,7 +115,7 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
     fields: Record<string, unknown> = {},
   ): Promise<PdfPrintReceipt> => {
     const reply = await invoke<PdfPrintReceipt>('pdf_print_operation', {
-      ...source,
+      ...binding(operation === 'begin' || operation === 'handoff'),
       request: { operation, requestId: id, owner: session.id, ...fields },
     });
     if (
@@ -162,12 +164,13 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
   return {
     async available() {
       return (
-        (recovery !== null ||
+        (node !== null ||
           (session.source_id != null && session.external_revision != null)) &&
         (await invoke<boolean>('pdf_print_available')) === true
       );
     },
     async begin(pages) {
+      if (node) digest = await pdfDigest(node.bytes);
       expected = pages;
       if (android) {
         await operation('begin', { pageCount: pages });
@@ -252,7 +255,7 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
         { once: true },
       );
       try {
-        await invoke<void>('request_pdf_desktop_print', source);
+        await invoke<void>('request_pdf_desktop_print', binding(true));
       } catch (error) {
         handedOff = false;
         release();

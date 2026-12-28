@@ -38,7 +38,6 @@ import type { MetadataContribution } from '../domain/metadata';
 import { DocumentErrorBoundary } from './DocumentErrorBoundary';
 
 interface DocumentSurfaceProps {
-  persistForPrint?: (session: ShellSession) => Promise<void>;
   pdfOrganizer?: import('../domain/pdf-edits').PdfOrganizerBinding;
   onPdfChange?: (
     id: string,
@@ -107,7 +106,6 @@ export const DocumentSurface = forwardRef<
     onOpenMetadata,
     onMetadataContribution,
     onImageChange,
-    persistForPrint,
     pdfOrganizer,
     onPdfChange,
   },
@@ -236,7 +234,6 @@ export const DocumentSurface = forwardRef<
         ref={ref}
         key={session.id}
         session={session}
-        persistForPrint={persistForPrint}
         pdfOrganizer={pdfOrganizer}
         onPdfChange={onPdfChange}
         onOpenMetadata={onOpenMetadata}

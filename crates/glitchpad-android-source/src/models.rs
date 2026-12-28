@@ -130,6 +130,16 @@ pub struct PickerRequest<'a> {
     pub protected_bridge_token: Option<&'a str>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfCreateRequest<'a> {
+    pub media_type: &'static str,
+    pub suggested_name: &'static str,
+    pub pdf_base64: &'a str,
+    pub pdf_request: &'a str,
+    pub pdf_export: bool,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveAsResponse {

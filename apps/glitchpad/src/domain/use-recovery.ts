@@ -10,6 +10,8 @@ import { projectRecoveryInventory } from './recovery';
 
 let retainedRestartListener: ((event: Event) => void) | null = null;
 
+import { encodePdfRecovery, restorePdf } from './pdf-recovery';
+
 const IDLE_SNAPSHOT_MS = 2_000;
 const MAX_SNAPSHOT_MS = 30_000;
 const CLEANUP_RETRY_MS = 30_000;
@@ -36,14 +38,19 @@ export const buildRecoveryRecordDraft = (
   const document = session.text_document;
   const record: RecoveryRecordDraft = {
     record_id: recordId,
-    display_hint: session.source.display_name,
+    display_hint: session.pdf_edits
+      ? 'Recovered.pdf'
+      : session.source.display_name,
+    ...(session.pdf_edits ? { pdf: true } : {}),
     source_identity_evidence: JSON.stringify(session.source.identity),
-    base_revision_evidence: JSON.stringify(
-      session.external_revision ?? {
-        byte_length: session.source.byte_length,
-        modified_unix_ms: session.source.modified_unix_ms,
-      },
-    ),
+    base_revision_evidence:
+      session.pdf_edits?.baseDigest ??
+      JSON.stringify(
+        session.external_revision ?? {
+          byte_length: session.source.byte_length,
+          modified_unix_ms: session.source.modified_unix_ms,
+        },
+      ),
     saved_session_revision: savedRevision,
     snapshot_session_revision: snapshotRevision,
     text_profile: {
@@ -61,7 +68,9 @@ export const buildRecoveryRecordDraft = (
     },
     created_unix_ms: createdUnixMs,
     updated_unix_ms: now,
-    content: document?.raw_text ?? session.content,
+    content: session.pdf_edits
+      ? encodePdfRecovery(session.pdf_edits)
+      : (document?.raw_text ?? session.content),
     eviction_eligible: false,
   };
 
@@ -81,7 +90,9 @@ export interface RecoveryController {
   recordIds: ReadonlyMap<string, string>;
   warning: string | null;
   flush(): Promise<void>;
-  accept(entry: RecoveryInventoryEntry): Promise<RecoveryRecord>;
+  accept(
+    entry: RecoveryInventoryEntry,
+  ): Promise<RecoveryRecord & { restoredPdf?: ShellSession }>;
   refuse(entry: RecoveryInventoryEntry): Promise<void>;
   defer(entry: RecoveryInventoryEntry): void;
 }
@@ -167,17 +178,20 @@ export const useRecovery = (
         lastSnapshotRevision: null,
       };
       bindings.current.set(session.id, binding);
-      const record = buildRecoveryRecordDraft(
-        session,
-        binding.recordId,
-        binding.createdUnixMs,
-        now,
-      );
       const pending = (
         writes.current.get(binding.recordId) ?? Promise.resolve()
       )
         .catch(() => undefined)
-        .then(() => gateway.persist(record))
+        .then(() =>
+          gateway.persist(
+            buildRecoveryRecordDraft(
+              session,
+              binding.recordId,
+              binding.createdUnixMs,
+              now,
+            ),
+          ),
+        )
         .then(() => {
           if (bindings.current.get(session.id) !== binding) return;
           binding.lastSnapshotRevision = session.revision;
@@ -329,6 +343,15 @@ export const useRecovery = (
     flush,
     async accept(entry) {
       const record = await gateway!.load(entry.record_id);
+      const restoredPdf =
+        record.schema_version === 2
+          ? restorePdf(
+              record.content,
+              entry.record_id,
+              record.snapshot_session_revision,
+              entry.updated_unix_ms,
+            )
+          : undefined;
       const sessionId = `recovery-${entry.record_id}`;
       bindings.current.set(sessionId, {
         recordId: entry.record_id,
@@ -340,7 +363,7 @@ export const useRecovery = (
         new Map(current).set(sessionId, entry.record_id),
       );
       dismiss(entry.record_id);
-      return record;
+      return restoredPdf ? { ...record, restoredPdf } : record;
     },
     async refuse(entry) {
       await gateway!.remove(entry.record_id);

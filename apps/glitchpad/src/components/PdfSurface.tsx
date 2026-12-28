@@ -26,6 +26,7 @@ import { createPdfSourceLease } from '../domain/pdf-source-gateway';
 import {
   classifyPdfFailure,
   pdfFailureMessage,
+  pdfPlatform,
   type PdfErrorCode,
   type PdfDocumentState,
 } from '../domain/pdf-contract';
@@ -43,6 +44,8 @@ import {
   pdfViewKey,
   type PdfPageMetrics,
 } from './PdfPageCanvas';
+import { PdfOrganizer } from './PdfOrganizer';
+import type { PdfOrganizerBinding } from '../domain/pdf-edits';
 import { TaskSurface } from './TaskSurface';
 import {
   PdfNavigationTools,
@@ -59,6 +62,7 @@ import { writeClipboardText } from '../domain/clipboard-gateway';
 import './PdfSurface.css';
 
 interface Props {
+  pdfOrganizer?: PdfOrganizerBinding;
   externalLinkGateway?: MarkdownExternalLinkGateway;
   onMetadataContribution?: (value: MetadataContribution) => void;
   session: ShellSession;
@@ -73,6 +77,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
   function PdfSurface(
     {
       session,
+      pdfOrganizer,
       onPdfChange,
       onOpenMetadata,
       externalLinkGateway,
@@ -103,7 +108,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
     const [preparation, setPreparation] = useState<string | null>(null);
     const [password, setPassword] = useState('');
     const [retry, setRetry] = useState(0);
-    const [task, setTask] = useState<'view' | 'page' | null>(null);
+    const [task, setTask] = useState<'view' | 'page' | 'organize' | null>(null);
     const [presentation, setPresentation] = useState<ReturnType<
       typeof beginPresentation
     > | null>(null);
@@ -152,8 +157,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       viewport.height,
       state.reduced_cache,
     );
-    const platform =
-      session.source.kind === 'document_uri' ? 'android' : 'desktop';
+    const platform = pdfPlatform(session);
     const count = state.page_count ?? 0;
     const currentMetrics = metrics.get(view.page);
     const effectiveScale =
@@ -495,7 +499,9 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       },
       dismissModal() {
         if (task) {
-          setTask(null);
+          if (task === 'organize' && pdfOrganizer?.busy)
+            pdfOrganizer.invoke({ op: 'cancel' });
+          else setTask(null);
           return true;
         }
         if (state.state === 'password_required') {
@@ -530,7 +536,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
     ]);
     useEffect(() => {
       if (!state.capabilities.view) {
-        setTask(null);
+        setTask((open) => (open === 'organize' ? open : null));
         setSelectedMatch(null);
         setPresentation(null);
       }
@@ -753,6 +759,18 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
             )}
           </div>
         )}
+        {task === 'organize' && pdfOrganizer && (
+          <PdfOrganizer
+            binding={pdfOrganizer}
+            labels={controller.state === state ? labels : []}
+            current={view.page}
+            controller={
+              controller.state.capabilities.thumbnails ? controller : undefined
+            }
+            opener={opener.current}
+            onClose={() => setTask(null)}
+          />
+        )}
         <TaskSurface
           open={task === 'view'}
           onOpenChange={(open) => {
@@ -762,6 +780,11 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
           opener={opener.current}
           className="pdf-tools"
         >
+          {pdfOrganizer && (
+            <Button variant="secondary" onClick={() => setTask('organize')}>
+              Organize pages
+            </Button>
+          )}
           <Button
             variant="secondary"
             onClick={() => {

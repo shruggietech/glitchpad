@@ -98,8 +98,22 @@ export const commandSetFor = (
       session.pdf_document ? 'Go to page' : 'Go to line',
       'Ctrl+G',
     ],
-    [canEditSource, 'undo', 'Undo', 'Ctrl+Z'],
-    [canEditSource, 'redo', 'Redo', 'Ctrl+Shift+Z'],
+    [
+      canEditSource || Boolean(session.pdf_edits?.cursor),
+      'undo',
+      'Undo',
+      'Ctrl+Z',
+    ],
+    [
+      canEditSource ||
+        Boolean(
+          session.pdf_edits &&
+          session.pdf_edits.cursor + 1 < session.pdf_edits.nodes.length,
+        ),
+      'redo',
+      'Redo',
+      'Ctrl+Shift+Z',
+    ],
     [canEditSource, 'indent', 'Indent', 'Tab'],
     [canEditSource, 'outdent', 'Outdent', 'Shift+Tab'],
     [
@@ -131,16 +145,23 @@ export const commandSetFor = (
           : 'View source',
     ],
     [
-      renderer.save &&
-        (source.write ||
-          Boolean(session.edit_origin) ||
-          session.integrity === 'recovery_only'),
+      session.pdf_edits
+        ? session.dirty &&
+          source.write &&
+          session.source.kind === 'file' &&
+          source.replace_atomically &&
+          session.integrity !== 'conflicted'
+        : renderer.save &&
+          (source.write ||
+            Boolean(session.edit_origin) ||
+            session.integrity === 'recovery_only'),
       'save',
       'Save',
       'Ctrl+S',
     ],
     [
-      renderer.save && session.text_document?.mode === 'editable',
+      Boolean(session.pdf_edits) ||
+        (renderer.save && session.text_document?.mode === 'editable'),
       'save_as',
       'Save As…',
     ],
@@ -197,8 +218,8 @@ export const commandSetFor = (
         (id !== 'next_page' ||
           (session.pdf_document?.navigation.page ?? 0) + 1 <
             (session.pdf_document?.page_count ?? 0)) &&
-        (id !== 'undo' || editorState?.undo !== false) &&
-        (id !== 'redo' || editorState?.redo !== false),
+        (id !== 'undo' || !!session.pdf_edits || editorState?.undo !== false) &&
+        (id !== 'redo' || !!session.pdf_edits || editorState?.redo !== false),
       role: id === 'save' ? 'primary' : 'secondary',
       group:
         id === 'zoom_in' || id === 'zoom_out' || id === 'fit'

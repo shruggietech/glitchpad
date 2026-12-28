@@ -8,7 +8,8 @@ import {
   useState,
 } from 'react';
 import { Button, Field, TextInput } from '../../../../brand/web/react/server';
-import type { PdfController, PdfPageSurface } from '../domain/pdf-controller';
+import { PdfThumbnail } from './PdfThumbnail';
+import type { PdfController } from '../domain/pdf-controller';
 import {
   classifyPdfFailure,
   type PdfDocumentState,
@@ -47,34 +48,6 @@ function Thumbnail({
   activate: () => void;
   current: boolean;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const abort = new AbortController();
-    let surface: PdfPageSurface | null = null;
-    const work = async () => {
-      const size = await controller.pageSize(index, 0);
-      if (abort.signal.aborted) return;
-      const result = await controller.renderPage(
-        index,
-        canvas.current!,
-        document.createElement('div'),
-        Math.min(96 / size.width, 128 / size.height),
-        0,
-        abort.signal,
-        false,
-      );
-      if (abort.signal.aborted) result.dispose();
-      else surface = result;
-    };
-    void work().catch(() => {
-      if (!abort.signal.aborted) setError(true);
-    });
-    return () => {
-      abort.abort();
-      surface?.dispose();
-    };
-  }, [controller, index]);
   return (
     <div className="pdf-thumbnail">
       <Button
@@ -83,11 +56,8 @@ function Thumbnail({
         onClick={activate}
         aria-label={'Go to page ' + String(index + 1)}
       >
-        <canvas ref={canvas} aria-hidden="true" />
-        <span>
-          {String(index + 1)}
-          {error ? ' (preview unavailable)' : ''}
-        </span>
+        <PdfThumbnail controller={controller} index={index} />
+        <span>{String(index + 1)}</span>
       </Button>
     </div>
   );

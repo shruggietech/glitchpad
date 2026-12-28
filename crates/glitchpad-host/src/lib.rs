@@ -16,6 +16,7 @@ pub mod pdf;
 #[cfg(any(target_os = "android", test))]
 mod pdf_cache;
 mod pdf_print;
+mod pdf_save;
 pub mod performance;
 pub mod recovery;
 #[cfg(not(mobile))]
@@ -133,6 +134,9 @@ pub fn run() {
         application_notices,
         images::identify_image_source,
         pdf::identify_pdf_source,
+        pdf_save::choose_pdf_imports,
+        pdf_save::save_pdf,
+        pdf_save::cancel_pdf_save,
         pdf_print::pdf_print_available,
         images::render_image_source,
         images::parse_odt_source,
@@ -184,6 +188,9 @@ pub fn run() {
         application_notices,
         images::identify_image_source,
         pdf::identify_pdf_source,
+        pdf_save::choose_pdf_imports,
+        pdf_save::save_pdf,
+        pdf_save::cancel_pdf_save,
         pdf_print::pdf_print_available,
         images::render_image_source,
         images::parse_odt_source,
@@ -207,6 +214,7 @@ pub fn run() {
         read_android_range,
         open_android_stream,
         read_android_stream,
+        close_android_stream,
         query_android_metadata,
         start_android_integrity,
         advance_android_integrity,
@@ -641,23 +649,44 @@ async fn read_android_range(
 
 #[cfg(target_os = "android")]
 #[tauri::command]
-fn open_android_stream(
-    host: tauri::State<'_, android_source::AndroidSourceHost>,
+async fn open_android_stream(
+    app: tauri::AppHandle,
     source_id: glitchpad_core::source::SourceId,
     offset: u64,
     total_budget: u64,
 ) -> Result<glitchpad_core::source::StreamLease, glitchpad_core::contracts::CoreError> {
-    host.open_stream(&source_id, offset, total_budget)
+    android_interactive::run(move || {
+        app.state::<android_source::AndroidSourceHost>()
+            .open_stream(&source_id, offset, total_budget)
+    })
+    .await
 }
 
 #[cfg(target_os = "android")]
 #[tauri::command]
-fn read_android_stream(
-    host: tauri::State<'_, android_source::AndroidSourceHost>,
+async fn read_android_stream(
+    app: tauri::AppHandle,
     stream_id: glitchpad_core::source::StreamId,
     length: u64,
 ) -> Result<glitchpad_core::source::ReadRangeResult, glitchpad_core::contracts::CoreError> {
-    host.read_stream(&stream_id, length)
+    android_interactive::run(move || {
+        app.state::<android_source::AndroidSourceHost>()
+            .read_stream(&stream_id, length)
+    })
+    .await
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn close_android_stream(
+    app: tauri::AppHandle,
+    stream_id: glitchpad_core::source::StreamId,
+) -> Result<(), glitchpad_core::contracts::CoreError> {
+    android_interactive::run(move || {
+        app.state::<android_source::AndroidSourceHost>()
+            .close_stream_lease(&stream_id)
+    })
+    .await
 }
 
 #[cfg(target_os = "android")]

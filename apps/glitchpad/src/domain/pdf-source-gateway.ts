@@ -1,3 +1,4 @@
+import { currentPdf } from './pdf-edits';
 import { invoke } from '@tauri-apps/api/core';
 import { createRequestId } from './request-id';
 import {
@@ -17,6 +18,7 @@ import {
   assertPdfRange,
   assertPdfSource,
   initialPdfState,
+  pdfPlatform,
   PdfFailure,
   PDF_LIMITS,
   type PdfSourceLease,
@@ -72,6 +74,24 @@ export async function createDocumentSourceLease(
   rangeGateway?: LargeTextGateway,
   options: PdfSourcePreparation = {},
 ): Promise<PdfSourceLease> {
+  if (session.pdf_edits) {
+    const { bytes } = currentPdf(session.pdf_edits);
+    let closed = false;
+    return {
+      length: bytes.length,
+      revision: null,
+      platform: pdfPlatform(session),
+      read(offset, count, signal) {
+        if (closed || signal.aborted)
+          return Promise.reject(new PdfFailure('cancelled'));
+        assertPdfRange(offset, count, bytes.length);
+        return Promise.resolve(bytes.slice(offset, offset + count));
+      },
+      close() {
+        closed = true;
+      },
+    };
+  }
   const sourceId = session.source_id;
   const revision = session.external_revision;
   if (!sourceId || !revision) throw new PdfFailure('unavailable');

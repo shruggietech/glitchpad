@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeliveryPolicyTest {
+  @Test fun pdfImportsKeepSelectionOrderAndOnlyTemporaryReadGrants() {
+    val uris = listOf("content://provider/b", "content://provider/a", "content://provider/b")
+    val selected = DeliveryRules.pdfImports(uris, DeliveryRules.GRANT_READ or DeliveryRules.GRANT_WRITE or DeliveryRules.GRANT_PERSIST)
+    assertEquals(uris, selected.map { it.uri })
+    assertTrue(selected.all { it.readOffered && !it.writeOffered && DeliveryRules.persistableModes(it) == 0 })
+    assertTrue(runCatching { DeliveryRules.pdfImports(uris, 0) }.isFailure)
+    assertTrue(runCatching { DeliveryRules.pdfImports(List(65) { uris[0] }, DeliveryRules.GRANT_READ) }.isFailure)
+    assertTrue(runCatching { DeliveryRules.pdfImports(uris + listOf(null), DeliveryRules.GRANT_READ) }.isFailure)
+  }
+
   @Test
   fun oversizedDocumentIdentitiesRemainBoundedAndUnique() {
     val sharedPrefix = "a".repeat(513)

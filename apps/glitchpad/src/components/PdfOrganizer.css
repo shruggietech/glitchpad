@@ -1,0 +1,49 @@
+.pdf-organizer-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin-block: 8px;
+}
+.pdf-organizer-pages button {
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pdf-organizer-pages canvas {
+  max-width: 100%;
+  max-height: 64px;
+  object-fit: contain;
+}
+.pdf-organizer-pages bdi {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdf-organizer-pages button[aria-pressed='true'] {
+  background: var(--bb-action-primary);
+  color: var(--bb-text-on-action);
+}
+.pdf-organizer-pages button[data-drop='before'] {
+  border-left: 4px solid currentColor;
+}
+.pdf-organizer-pages button[data-drop='after'] {
+  border-right: 4px solid currentColor;
+}
+.pdf-organizer .pdf-organizer-range {
+  flex-flow: row wrap;
+  align-items: end;
+  margin-block: 8px;
+}
+.pdf-organizer-range .bb-field {
+  flex: 1 1 120px;
+  margin-block: 0;
+}
+.pdf-organizer .pdf-tool-actions {
+  margin-block: 8px;
+}
+.pdf-organizer-range .pdf-tool-actions {
+  margin-block: 0;
+}

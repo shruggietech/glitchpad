@@ -1,3 +1,5 @@
+import { currentPdf } from './pdf-edits';
+import { sessionPages, type PdfChange } from './pdf-operations';
 import { isOfficeRenderer } from './office-format';
 import { integrityOf } from './recovery';
 import { externalRevisionMatches } from './contracts';
@@ -33,6 +35,8 @@ export interface TabState {
 }
 
 export type TabAction =
+  | ({ type: 'pdf_revision'; id: string; expectedRevision: number } & PdfChange)
+  | { type: 'pdf_conflict'; id: string; expectedRevision: number }
   | {
       type: 'update_pdf';
       id: string;
@@ -179,6 +183,86 @@ export const projectTabs = (
 
 export const tabReducer = (state: TabState, action: TabAction): TabState => {
   switch (action.type) {
+    case 'pdf_conflict':
+      return {
+        ...state,
+        sessions: state.sessions.map((s) =>
+          s.id === action.id &&
+          s.pdf_edits &&
+          s.revision === action.expectedRevision
+            ? { ...s, integrity: 'conflicted', source_state: 'changed' }
+            : s,
+        ),
+      };
+    case 'pdf_revision': {
+      const target = state.sessions.find((s) => s.id === action.id);
+      const { history, receipt } = action;
+      if (
+        !target?.pdf_document ||
+        target.revision !== action.expectedRevision ||
+        (receipt
+          ? target.destination_save_revision !== target.revision
+          : target.destination_save_revision != null)
+      )
+        return state;
+      const current = currentPdf(history);
+      const dirty = current.id !== history.committed;
+      const revision = target.revision + 1;
+      const navigation = target.pdf_document.navigation;
+      const previous = sessionPages(target)[navigation.page];
+      const position = current.pages.indexOf(previous);
+      const updated: ShellSession = {
+        ...target,
+        revision,
+        pdf_edits: history,
+        dirty,
+        pdf_document: {
+          ...target.pdf_document,
+          page_count: current.pages.length,
+          navigation: {
+            ...navigation,
+            page:
+              position < 0
+                ? Math.min(navigation.page, current.pages.length - 1)
+                : position,
+            target: null,
+          },
+        },
+        metadata: undefined,
+        integrity:
+          !receipt && target.integrity === 'recovery_only'
+            ? 'recovery_only'
+            : !receipt && target.source_state === 'changed' && dirty
+              ? 'conflicted'
+              : dirty
+                ? 'dirty'
+                : 'clean',
+        saved_revision: dirty ? target.saved_revision : revision,
+        ...(receipt
+          ? {
+              source: receipt.descriptor,
+              source_id: receipt.source_id,
+              external_revision: receipt.external_revision,
+              source_state: 'available',
+              destination_save_revision: null,
+              destination_save_operation_id: null,
+            }
+          : {}),
+      };
+      const next = {
+        ...state,
+        sessions: state.sessions.map((s) => (s === target ? updated : s)),
+      };
+      const transition = state.pendingTransition;
+      if (
+        receipt &&
+        !dirty &&
+        transition?.target_session_id === target.id &&
+        transition.status === 'saving'
+      )
+        return completeTransition(next, target.id, transition.kind);
+      return next;
+    }
     case 'update_pdf':
       return {
         ...state,
@@ -199,7 +283,7 @@ export const tabReducer = (state: TabState, action: TabAction): TabState => {
                     zoom: action.pdf.capabilities.zoom,
                     copy: action.pdf.capabilities.text_selection,
                     edit: false,
-                    save: false,
+                    save: Boolean(s.pdf_edits),
                   },
                 },
               }
@@ -275,7 +359,13 @@ export const tabReducer = (state: TabState, action: TabAction): TabState => {
     }
     case 'open': {
       const existing = state.sessions.find(
-        ({ id }) => id === action.session.id,
+        (s) =>
+          s.id === action.session.id ||
+          Boolean(
+            s.pdf_document &&
+            s.source_id &&
+            s.source_id === action.session.source_id,
+          ),
       );
       if (existing) return activate(state, existing.id);
       return activate(
@@ -685,6 +775,9 @@ const completeTransition = (
       session.id === id
         ? {
             ...session,
+            ...(session.pdf_edits
+              ? { pdf_edits: undefined, revision: session.revision + 1 }
+              : {}),
             dirty: false,
             integrity: 'clean',
             pending_save: null,

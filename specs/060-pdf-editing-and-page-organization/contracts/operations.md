@@ -1,0 +1,5 @@
+# S060 extension to the [S059 contract](../../059-pdf-tools-contracts-and-reader/contracts/pdf-tools.md)
+
+The version 1 page commands use ordered unique stable IDs. Resolve offsets only against the captured snapshot. Insert before a named ID or append. Reject an empty result. Export independently through a new destination. The writer must validate the source count, catalog, references and result before the host can see output. Limit combined serialized input and output individually to 16 MiB desktop and 8 MiB Android to reserve space for copies and worker expansion within S059 transient budgets. Reading keeps the existing limits.
+
+Save requires live replacement authority, a matching external revision and confirmed bytes. Save As rebinds on receipt and export never rebinds. A failed, partial or cancelled operation cannot acknowledge a snapshot. Recovered documents have no authority, even if the original is open. Keep recent edits in the atomic private store using its idle, periodic, suspension, expiry, integrity, shared quota and cleanup semantics. Visible signatures are ordinary document appearances.

@@ -19,6 +19,15 @@ internal object DeliveryPolicy {
       .map(::toCandidate)
   }
 
+  fun pdfImports(intent: Intent?): List<DeliveryCandidate> {
+    val data = intent ?: throw IllegalArgumentException("missing_picker_source")
+    val uris = data.clipData?.let { clip ->
+      if (clip.itemCount !in 1..64) throw IllegalArgumentException("budget_exceeded")
+      List(clip.itemCount) { clip.getItemAt(it).uri?.toString() }
+    } ?: listOf(data.data?.toString())
+    return DeliveryRules.pdfImports(uris, data.flags).map(::toCandidate)
+  }
+
   fun persistableModes(candidate: DeliveryCandidate): Int {
     return DeliveryRules.persistableModes(candidate.toNormalized())
   }
@@ -108,6 +117,11 @@ internal object DeliveryRules {
         persistenceOffered = flags and GRANT_PERSIST != 0,
       ),
     )
+  }
+
+  fun pdfImports(uris: List<String?>, flags: Int): List<NormalizedDelivery> {
+    if (uris.size !in 1..64) throw IllegalArgumentException("budget_exceeded")
+    return uris.map { pickerResult(it, DeliveryKind.OPEN_RESULT, flags and GRANT_READ).getOrThrow() }
   }
 
   fun persistableModes(candidate: NormalizedDelivery): Int {

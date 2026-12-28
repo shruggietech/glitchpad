@@ -43,6 +43,9 @@ class PickerArgs {
   var suggestedName: String? = null
   var bytes: IntArray? = null
   var protectedBridgeToken: String? = null
+  var pdfBase64: String? = null
+  var pdfRequest: String? = null
+  var pdfExport: Boolean = false
 }
 
 @InvokeArg

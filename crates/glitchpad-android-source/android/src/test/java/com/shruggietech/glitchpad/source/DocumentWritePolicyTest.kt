@@ -23,9 +23,9 @@ class DocumentWritePolicyTest {
     refuses("destination_conflict") { DocumentWritePolicy.descriptorSize(3) }
     refuses("destination_conflict") { DocumentWritePolicy.descriptorSize(-1) }
     DocumentWritePolicy.descriptorSize(0)
-    refuses("write_verification_failed") { DocumentWritePolicy.verified(byteArrayOf(1,2,3), byteArrayOf(1,2)) }
-    DocumentWritePolicy.verified(byteArrayOf(1,2,3), byteArrayOf(1,2,3))
-    DocumentWritePolicy.verified(byteArrayOf(), byteArrayOf())
+    refuses("write_verification_failed") { DocumentWritePolicy.verifyStream(byteArrayOf(1,2,3), byteArrayOf(1,2).inputStream()) }
+    DocumentWritePolicy.verifyStream(byteArrayOf(1,2,3), byteArrayOf(1,2,3).inputStream())
+    DocumentWritePolicy.verifyStream(byteArrayOf(), byteArrayOf().inputStream())
   }
 
   @Test fun binaryCopyDoesNotAcquirePersistentAccessToExportedFiles() {
@@ -33,8 +33,18 @@ class DocumentWritePolicyTest {
     assertEquals(false, DocumentWritePolicy.transientExport("application/octet-stream", null))
     assertEquals(false, DocumentWritePolicy.transientExport("text/plain", "source"))
     val binary = byteArrayOf(0, -1, 10, 0, -128)
-    DocumentWritePolicy.verified(binary, binary.copyOf())
-    refuses("write_verification_failed") { DocumentWritePolicy.verified(binary, binary.reversedArray()) }
+    DocumentWritePolicy.verifyStream(binary, binary.copyOf().inputStream())
+    refuses("write_verification_failed") { DocumentWritePolicy.verifyStream(binary, binary.reversedArray().inputStream()) }
+  }
+
+  @Test fun pdfReadbackRejectsPartialWritesAndStopsAtFirstExtraByte() {
+    val bytes = "%PDF-1.7".toByteArray()
+    DocumentWritePolicy.verifyStream(bytes, bytes.inputStream())
+    refuses("write_verification_failed") { DocumentWritePolicy.verifyStream(bytes, bytes.copyOf(4).inputStream()) }
+    refuses("write_verification_failed") { DocumentWritePolicy.verifyStream(bytes, bytes.reversedArray().inputStream()) }
+    val extra = (bytes + ByteArray(1024)).inputStream()
+    refuses("write_verification_failed") { DocumentWritePolicy.verifyStream(bytes, extra) }
+    assertEquals(1023, extra.available())
   }
 
   @Test fun payloadBoundsNameAndMimeAreCheckedBeforePicker() {

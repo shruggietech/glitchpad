@@ -219,7 +219,15 @@ impl DesktopDelivery {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Acquisition {
+    Open,
+    PdfImport,
+    NewCopy,
+}
+
 struct SourceRecord {
+    temporary: bool,
     path: PathBuf,
     parent: PathBuf,
     native_identity: NativeIdentity,
@@ -288,6 +296,22 @@ impl DesktopSourceHost {
     ///
     /// Returns a safe error when the delivery is missing, inaccessible, a symlink, or not a regular file.
     pub fn acquire(&self, delivery: DesktopDelivery) -> Result<DesktopSourceSummary, CoreError> {
+        self.acquire_with_lifetime(delivery, Acquisition::Open)
+    }
+
+    pub(crate) fn acquire_pdf_import(
+        &self,
+        delivery: DesktopDelivery,
+    ) -> Result<DesktopSourceSummary, CoreError> {
+        self.acquire_with_lifetime(delivery, Acquisition::PdfImport)
+    }
+
+    fn acquire_with_lifetime(
+        &self,
+        delivery: DesktopDelivery,
+        purpose: Acquisition,
+    ) -> Result<DesktopSourceSummary, CoreError> {
+        let temporary = purpose == Acquisition::PdfImport;
         let path = delivery.path;
         let symlink_metadata = fs::symlink_metadata(&path)
             .map_err(|error| safe_io_error(&error, "acquire_metadata"))?;
@@ -313,27 +337,40 @@ impl DesktopSourceHost {
         let (native_identity, external_revision) = observe_revision(&path)?;
 
         let mut state = self.lock_state()?;
-        if native_identity.contract.strength == IdentityStrength::Strong
+        if !temporary
+            && native_identity.contract.strength == IdentityStrength::Strong
             && let Some(existing) = state.sources.values().find(|record| {
-                compare_identity(
-                    &record.summary.descriptor.identity,
-                    &native_identity.contract,
-                ) == IdentityMatch::Same
+                !record.temporary
+                    && compare_identity(
+                        &record.summary.descriptor.identity,
+                        &native_identity.contract,
+                    ) == IdentityMatch::Same
             })
         {
+            if purpose == Acquisition::NewCopy {
+                return Err(CoreError::new(
+                    CoreErrorCategory::Conflict,
+                    "The PDF destination is already open",
+                    true,
+                    true,
+                )
+                .with_context("reason", "destination_conflict"));
+            }
             return Ok(existing.summary.clone());
         }
 
         let metadata =
             fs::metadata(&path).map_err(|error| safe_io_error(&error, "acquire_metadata"))?;
-        let writable = OpenOptions::new().write(true).open(&path).is_ok();
+        let writable = !temporary && OpenOptions::new().write(true).open(&path).is_ok();
         let display_name = safe_display_name(&path);
         let source_id = random_source_id();
         let descriptor = SourceDescriptor {
             identity: native_identity.contract.clone(),
-            restoration_reference: glitchpad_core::source::opaque_restoration_reference(
-                &native_identity.contract,
-            ),
+            restoration_reference: if temporary {
+                None
+            } else {
+                glitchpad_core::source::opaque_restoration_reference(&native_identity.contract)
+            },
             display_name: display_name.clone(),
             claimed_media_type: claimed_media_type(&path),
             byte_length: Some(metadata.len()),
@@ -364,6 +401,7 @@ impl DesktopSourceHost {
         state.sources.insert(
             source_id,
             SourceRecord {
+                temporary,
                 path,
                 parent,
                 native_identity,
@@ -996,13 +1034,15 @@ impl DesktopSourceHost {
     ///
     /// Returns a stable stale, conflict, capability, budget, acknowledgement, or persistence error.
     pub fn save(&self, request: SaveRequest) -> Result<SaveReceipt, CoreError> {
-        let byte_count = u64::try_from(request.bytes.len())
-            .map_err(|_| budget_error("The save payload does not fit this platform"))?;
-        if byte_count > MAX_SAVE_BYTES {
-            return Err(budget_error(
-                "The save payload exceeds the 16 MiB host budget",
-            ));
-        }
+        self.save_checked(request, None)
+    }
+
+    pub(crate) fn save_checked(
+        &self,
+        request: SaveRequest,
+        pdf_guard: Option<&dyn Fn() -> Result<(), CoreError>>,
+    ) -> Result<SaveReceipt, CoreError> {
+        let byte_count = validate_save_payload(&request.bytes)?;
         let mut record = self.record_mut(&request.source_id)?;
         if request.expected_session_revision != record.session_revision {
             return Err(CoreError::new(
@@ -1066,19 +1106,25 @@ impl DesktopSourceHost {
             }
         }
         validate_durability_acknowledgement(&request, &current, guarantee)?;
-        let actual_guarantee = match persistence::replace(&record.path, &request.bytes, &current) {
-            Ok(guarantee) => guarantee,
-            Err(error) if error.category == CoreErrorCategory::Conflict => {
-                record.state = SourceState::Changed;
-                return Err(error);
-            }
-            Err(error) => return Err(error),
-        };
+        let actual_guarantee =
+            match persistence::replace(&record.path, &request.bytes, &current, pdf_guard) {
+                Ok(guarantee) => guarantee,
+                Err(error) if error.category == CoreErrorCategory::Conflict => {
+                    record.state = SourceState::Changed;
+                    return Err(error);
+                }
+                Err(error) => return Err(error),
+            };
         let (native_identity, new_revision) = observe_revision(&record.path)?;
+        if pdf_guard.is_some() {
+            verify_pdf_bytes(&record.path, &request.bytes, &new_revision)?;
+        }
         let previous_external_revision = current;
         record.native_identity = native_identity;
         record.summary.external_revision = new_revision.clone();
         record.summary.descriptor.identity = new_revision.identity.clone();
+        record.summary.descriptor.restoration_reference =
+            glitchpad_core::source::opaque_restoration_reference(&new_revision.identity);
         record.summary.descriptor.byte_length = new_revision.byte_length;
         record.summary.descriptor.modified_unix_ms = new_revision
             .modified_unix_nanos
@@ -1095,13 +1141,59 @@ impl DesktopSourceHost {
         })
     }
 
+    pub(crate) fn committed_pdf(
+        &self,
+        receipt: &SaveReceipt,
+    ) -> Result<DesktopSourceSummary, CoreError> {
+        let record = self.record_mut(&receipt.source_id)?;
+        if record.summary.external_revision != receipt.new_external_revision {
+            return Err(CoreError::new(
+                CoreErrorCategory::Conflict,
+                "The PDF changed after replacement",
+                true,
+                true,
+            ));
+        }
+        Ok(record.summary.clone())
+    }
+
+    // Independent copies never grant overwrite rights, even after recovery or revocation.
+    pub(crate) fn create_pdf_copy(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        validate: impl Fn() -> Result<(), CoreError>,
+    ) -> Result<DesktopSourceSummary, CoreError> {
+        validate_save_payload(bytes)?;
+        if path
+            .try_exists()
+            .map_err(|error| safe_io_error(&error, "pdf_destination"))?
+        {
+            return Err(CoreError::new(
+                CoreErrorCategory::Conflict,
+                "Choose a new PDF destination",
+                true,
+                true,
+            )
+            .with_context("reason", "destination_conflict"));
+        }
+        persistence::export_generated(path, bytes, None, validate)?;
+        let source =
+            self.acquire_with_lifetime(DesktopDelivery::dialog(path), Acquisition::NewCopy)?;
+        if let Err(error) = verify_pdf_bytes(path, bytes, &source.external_revision) {
+            let _ = self.close(&source.source_id);
+            return Err(error);
+        }
+        Ok(source)
+    }
+
     /// Commits a bounded payload to a user-selected desktop destination.
     ///
     /// # Errors
     ///
     /// Returns a safe budget or persistence error without exposing the destination path.
     pub fn save_as(&self, path: &Path, bytes: &[u8]) -> Result<DurabilityGuarantee, CoreError> {
-        validate_save_as_payload(bytes)?;
+        validate_save_payload(bytes)?;
         persistence::save_as(path, bytes)
     }
 
@@ -1152,7 +1244,7 @@ impl DesktopSourceHost {
         expected: &ExternalRevision,
         create_only: bool,
     ) -> Result<DurabilityGuarantee, CoreError> {
-        validate_save_as_payload(bytes)?;
+        validate_save_payload(bytes)?;
         let destination = self.prepare_independent_destination(source, expected, path)?;
         if create_only && destination.is_some() {
             return Err(CoreError::new(
@@ -1657,6 +1749,40 @@ impl std::ops::DerefMut for SourceRecordGuard<'_> {
     }
 }
 
+fn verify_pdf_bytes(
+    path: &Path,
+    expected: &[u8],
+    revision: &ExternalRevision,
+) -> Result<(), CoreError> {
+    let failed = || {
+        CoreError::new(
+            CoreErrorCategory::PartialWritePrevented,
+            "PDF destination readback failed",
+            true,
+            true,
+        )
+        .with_context("reason", "write_verification_failed")
+    };
+    if revision.byte_length != Some(expected.len() as u64) {
+        return Err(failed());
+    }
+    let mut file = File::open(path).map_err(|_| failed())?;
+    let mut chunk = [0u8; 8192];
+    for part in expected.chunks(chunk.len()) {
+        let buf = &mut chunk[..part.len()];
+        file.read_exact(buf).map_err(|_| failed())?;
+        if buf != part {
+            return Err(failed());
+        }
+    }
+    if file.read(&mut chunk[..1]).map_err(|_| failed())? != 0
+        || observe_revision(path)?.1 != *revision
+    {
+        return Err(failed());
+    }
+    Ok(())
+}
+
 fn ensure_available_revision(record: &SourceRecord) -> Result<(), CoreError> {
     if record.state != SourceState::Available {
         return Err(CoreError::new(
@@ -1794,15 +1920,15 @@ fn failed_integrity_read(operation: &IntegrityOperation, error: &CoreError) -> I
     )
 }
 
-fn validate_save_as_payload(bytes: &[u8]) -> Result<(), CoreError> {
+fn validate_save_payload(bytes: &[u8]) -> Result<u64, CoreError> {
     let byte_count = u64::try_from(bytes.len())
-        .map_err(|_| budget_error("The Save As payload does not fit this platform"))?;
+        .map_err(|_| budget_error("The save payload does not fit this platform"))?;
     if byte_count > MAX_SAVE_BYTES {
         return Err(budget_error(
-            "The Save As payload exceeds the 16 MiB host budget",
+            "The save payload exceeds the 16 MiB host budget",
         ));
     }
-    Ok(())
+    Ok(byte_count)
 }
 
 fn integrity_expected_matches(

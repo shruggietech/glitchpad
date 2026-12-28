@@ -22,8 +22,12 @@ pub(super) fn replace(
     path: &Path,
     bytes: &[u8],
     expected_revision: &ExternalRevision,
+    guard: Option<&dyn Fn() -> Result<(), CoreError>>,
 ) -> Result<DurabilityGuarantee, CoreError> {
     replace_with_revision_check(path, bytes, expected_revision, |path| {
+        if let Some(validate) = guard {
+            validate()?;
+        }
         observe_revision(path).map(|(_, revision)| revision)
     })
 }
@@ -234,7 +238,7 @@ mod tests {
         let source = TemporarySource::new(b"original");
         let (_, revision) = observe_revision(source.path()).expect("observe source");
         let guarantee =
-            replace(source.path(), b"complete replacement", &revision).expect("replace");
+            replace(source.path(), b"complete replacement", &revision, None).expect("replace");
         assert_eq!(
             fs::read(source.path()).expect("read replacement"),
             b"complete replacement"
@@ -270,8 +274,8 @@ mod tests {
             modified_unix_nanos: None,
             change_token: None,
         };
-        let error =
-            replace(source.path(), b"replacement", &revision).expect_err("replacement must fail");
+        let error = replace(source.path(), b"replacement", &revision, None)
+            .expect_err("replacement must fail");
         assert_eq!(error.category, CoreErrorCategory::NotFound);
         assert!(!source.path().exists());
     }
@@ -285,7 +289,7 @@ mod tests {
         fs::set_permissions(source.path(), fs::Permissions::from_mode(0o640))
             .expect("set source permissions");
         let (_, revision) = observe_revision(source.path()).expect("observe source");
-        replace(source.path(), b"replacement", &revision).expect("replace source");
+        replace(source.path(), b"replacement", &revision, None).expect("replace source");
         let mode = fs::metadata(source.path())
             .expect("read replacement metadata")
             .permissions()

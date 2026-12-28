@@ -1,4 +1,6 @@
 import { readPdfBlob } from './pdf-compatibility';
+import { currentPdf, encodePdfBytes, pdfDigest } from './pdf-edits';
+import { pdfPlatform } from './pdf-contract';
 import { invoke } from '@tauri-apps/api/core';
 import type { ShellSession } from './contracts';
 import { createRequestId } from './request-id';
@@ -82,11 +84,24 @@ export function pdfPrintScale(width: number, height: number): number {
 let desktopPrintOwner: string | null = null;
 export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
   const id = createRequestId();
-  const android = session.source.kind === 'document_uri';
-  const source = {
-    sourceId: session.source_id,
-    expectedRevision: session.external_revision,
-  };
+  const android = pdfPlatform(session) === 'android';
+  // Print the same immutable node the renderer reads, even after a conflict,
+  // revocation or recovery. No private disk write is required to print.
+  const node = session.pdf_edits ? currentPdf(session.pdf_edits) : null;
+  let digest: string | undefined;
+  const binding = (verify: boolean) =>
+    node
+      ? {
+          snapshot: {
+            cursor: node.id,
+            digest,
+            ...(verify ? { bytes_base64: encodePdfBytes(node.bytes) } : {}),
+          },
+        }
+      : {
+          sourceId: session.source_id,
+          expectedRevision: session.external_revision,
+        };
   let owner: HTMLDivElement | null = null;
   const urls: string[] = [];
   let decoded = 0;
@@ -100,7 +115,7 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
     fields: Record<string, unknown> = {},
   ): Promise<PdfPrintReceipt> => {
     const reply = await invoke<PdfPrintReceipt>('pdf_print_operation', {
-      ...source,
+      ...binding(operation === 'begin' || operation === 'handoff'),
       request: { operation, requestId: id, owner: session.id, ...fields },
     });
     if (
@@ -149,12 +164,13 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
   return {
     async available() {
       return (
-        session.source_id !== null &&
-        session.external_revision !== null &&
+        (node !== null ||
+          (session.source_id != null && session.external_revision != null)) &&
         (await invoke<boolean>('pdf_print_available')) === true
       );
     },
     async begin(pages) {
+      if (node) digest = await pdfDigest(node.bytes);
       expected = pages;
       if (android) {
         await operation('begin', { pageCount: pages });
@@ -239,7 +255,7 @@ export function nativePdfPrintGateway(session: ShellSession): PdfPrintGateway {
         { once: true },
       );
       try {
-        await invoke<void>('request_pdf_desktop_print', source);
+        await invoke<void>('request_pdf_desktop_print', binding(true));
       } catch (error) {
         handedOff = false;
         release();

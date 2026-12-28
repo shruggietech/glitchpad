@@ -11,6 +11,7 @@ export interface RecoveryTextProfile {
 }
 
 export interface RecoveryRecordDraft {
+  pdf?: boolean;
   record_id: string;
   display_hint: string;
   source_identity_evidence: string;

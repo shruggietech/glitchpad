@@ -1,3 +1,4 @@
+import './pdf-writer.test.mjs';
 // S059 executable contract. These probes run the locked generic library in Node
 // on original fixtures. Native authority and real worker tests remain separate.
 import assert from 'node:assert/strict';

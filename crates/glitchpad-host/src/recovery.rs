@@ -9,14 +9,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use atomic_write_file::AtomicWriteFile;
 use glitchpad_core::contracts::{CoreError, CoreErrorCategory};
 use glitchpad_core::recovery::{
-    MAX_RECOVERY_CONTENT_BYTES, RECOVERY_SCHEMA_VERSION, RecoveryInventoryEntry,
+    MAX_PDF_RECOVERY_CONTENT_BYTES, PDF_RECOVERY_SCHEMA_VERSION, RecoveryInventoryEntry,
     RecoveryInventoryStatus, RecoveryRecord, RecoveryValidationError,
 };
 use serde_json::Value;
 use uuid::Uuid;
 
 /// Maximum serialized envelope size accepted before any record allocation.
-pub const MAX_RECOVERY_RECORD_BYTES: u64 = MAX_RECOVERY_CONTENT_BYTES as u64 + 64 * 1024;
+pub const MAX_RECOVERY_RECORD_BYTES: u64 = MAX_PDF_RECOVERY_CONTENT_BYTES as u64 + 64 * 1024;
 /// Default desktop recovery budget.
 pub const DESKTOP_RECOVERY_QUOTA_BYTES: u64 = 256 * 1024 * 1024;
 /// Default Android recovery budget.
@@ -371,7 +371,7 @@ fn scan_records_with_reader(
             continue;
         };
         let schema = value.get("schema_version").and_then(Value::as_u64);
-        if schema.is_some_and(|version| version > u64::from(RECOVERY_SCHEMA_VERSION)) {
+        if schema.is_some_and(|version| version > u64::from(PDF_RECOVERY_SCHEMA_VERSION)) {
             result.entries.push(invalid_entry(
                 id,
                 bytes,
@@ -707,6 +707,44 @@ mod tests {
             eviction_eligible: eligible,
         })
         .expect("valid record")
+    }
+
+    #[test]
+    fn pdf_restart_preserves_private_snapshot_and_detects_kind_confusion() {
+        let directory = TestDirectory::new();
+        let draft = glitchpad_core::recovery::RecoveryRecordDraft {
+            pdf: true,
+            record_id: Uuid::new_v4().to_string(),
+            display_hint: "Recovered.pdf".into(),
+            source_identity_evidence: "private-source".into(),
+            base_revision_evidence: "original-digest".into(),
+            saved_session_revision: 1,
+            snapshot_session_revision: 2,
+            text_profile: profile(),
+            created_unix_ms: NOW,
+            updated_unix_ms: NOW,
+            content: r#"{"version":1,"bytes":"JVBERi0="}"#.into(),
+            eviction_eligible: false,
+        };
+        let pdf = draft.into_record().expect("pdf draft");
+        let reopen = || {
+            RecoveryStore::open_with_clock(&directory.0, 4096, TestClock::new(NOW)).expect("open")
+        };
+        reopen().persist(&pdf).expect("persist");
+        let mut restored = reopen().load(&pdf.record_id).expect("restore");
+        assert_eq!(restored, pdf);
+        assert_eq!(restored.schema_version, 2);
+        assert!(!format!("{restored:?}").contains("JVBERi0"));
+        restored.schema_version = 1;
+        assert!(restored.validate_at(NOW).is_err());
+        let limited =
+            RecoveryStore::open_with_clock(&directory.0, 8, TestClock::new(NOW)).expect("limited");
+        assert!(limited.persist(&pdf).is_err());
+        assert_eq!(reopen().load(&pdf.record_id).expect("retained"), pdf);
+        let expired =
+            RecoveryStore::open_with_clock(&directory.0, 4096, TestClock::new(pdf.expires_unix_ms))
+                .expect("expired");
+        assert!(expired.load(&pdf.record_id).is_err());
     }
 
     #[test]

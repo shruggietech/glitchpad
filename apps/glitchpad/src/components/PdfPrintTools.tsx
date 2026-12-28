@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { Button, Field, TextInput } from '../../../../brand/web/react/server';
 import type { PdfController, PdfPageSurface } from '../domain/pdf-controller';
+import { pdfPlatform } from '../domain/pdf-contract';
 import type { ShellSession } from '../domain/contracts';
 import {
   nativePdfPrintGateway,
@@ -21,8 +22,12 @@ export interface PdfPrintHandle {
 let activePrint: object | null = null;
 export const PdfPrintTools = forwardRef<
   PdfPrintHandle,
-  { controller: PdfController; session: ShellSession }
+  {
+    controller: PdfController;
+    session: ShellSession;
+  }
 >(function PdfPrintTools({ controller, session }, ref) {
+  const android = pdfPlatform(session) === 'android';
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const [range, setRange] = useState('all');
@@ -147,7 +152,7 @@ export const PdfPrintTools = forwardRef<
     } finally {
       surface?.dispose();
       if (!didHandoff) job.dispose();
-      else if (session.source.kind !== 'document_uri') {
+      else if (!android) {
         // Native print returns after its request; retain snapshots through the print task.
         if (mounted.current) setGateway(job);
         else job.dispose();
@@ -203,7 +208,7 @@ export const PdfPrintTools = forwardRef<
           Cancel preparation
         </Button>
       )}
-      {handedOff && session.source.kind === 'document_uri' && (
+      {handedOff && android && (
         <Button
           variant="secondary"
           onClick={() => {

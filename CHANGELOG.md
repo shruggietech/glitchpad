@@ -6,11 +6,15 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 - S059 adds horizontal PDF reading, facing pages, fullscreen presentation and document details with individual attachment export.
 
+- S060 adds a PDF page organizer with range selection, drag and keyboard movement, removal, multi-file insertion, selection export, undo, redo, verified saves and private recovery.
+
 ### Decisions
 
 2026-12-28. S059 retains the pinned PDF.js worker, enforces attachment limits before export and reuses native destination pickers. The PDF compatibility job now checks writer contracts and the reader journey. Editing and release activation remain future work.
 
 2026-12-28. The unchanged advisory gate required zbus 6.9.0 in both vendored Linux Tauri plugins for RUSTSEC-2026-0724 and replacement of yanked field-offset 0.3.6 with 0.3.8. The application lock, vendor checksums and notices follow the new resolution.
+
+2026-12-28. S060 reopens staged PDF output before commit and refuses changes that would lose unsupported relationships. Edits use bounded snapshots (16 MiB desktop and 8 MiB Android per writer input set or output). Android uses a new provider document. Restart restores the current snapshot as a detached copy with no overwrite authority.
 
 ## [0.5.0] - Unreleased
 

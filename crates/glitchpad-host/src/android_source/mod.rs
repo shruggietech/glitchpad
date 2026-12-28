@@ -90,6 +90,7 @@ fn read_bounded_image_stream(
 
 #[derive(Clone)]
 struct AndroidSourceRecord {
+    temporary: bool,
     #[cfg(target_os = "android")]
     bridge_token: String,
     summary: AndroidSourceSummary,
@@ -172,23 +173,34 @@ impl AndroidSourceHost {
         &self,
         delivery: &BridgeDelivery,
     ) -> Result<AndroidSourceSummary, CoreError> {
+        self.register_delivery(delivery, false)
+    }
+
+    fn register_delivery(
+        &self,
+        delivery: &BridgeDelivery,
+        temporary: bool,
+    ) -> Result<AndroidSourceSummary, CoreError> {
         let mut candidate = summary_from_delivery(delivery)?;
         let mut registry = self.lock_registry()?;
-        if let Some((existing_id, _existing)) = registry
-            .sources
-            .iter()
-            .find(|(_, record)| {
-                compare_identity(
-                    &record.summary.descriptor.identity,
-                    &candidate.descriptor.identity,
-                ) == IdentityMatch::Same
-            })
-            .map(|(source_id, record)| (source_id.clone(), record.clone()))
+        if !temporary
+            && let Some((existing_id, _existing)) = registry
+                .sources
+                .iter()
+                .find(|(_, record)| {
+                    !record.temporary
+                        && compare_identity(
+                            &record.summary.descriptor.identity,
+                            &candidate.descriptor.identity,
+                        ) == IdentityMatch::Same
+                })
+                .map(|(source_id, record)| (source_id.clone(), record.clone()))
         {
             candidate.source_id = existing_id.clone();
             registry.sources.insert(
                 existing_id,
                 AndroidSourceRecord {
+                    temporary,
                     #[cfg(target_os = "android")]
                     bridge_token: delivery.bridge_token.clone(),
                     summary: candidate.clone(),
@@ -208,6 +220,7 @@ impl AndroidSourceHost {
         registry.sources.insert(
             candidate.source_id.clone(),
             AndroidSourceRecord {
+                temporary,
                 #[cfg(target_os = "android")]
                 bridge_token: delivery.bridge_token.clone(),
                 summary: candidate.clone(),
@@ -311,6 +324,60 @@ impl AndroidSourceHost {
             .open_document(media_type)
             .map_err(|error| plugin_error(&error))?;
         self.accept_delivery(&delivery)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn choose_pdf_imports(&self) -> Result<Vec<AndroidSourceSummary>, CoreError> {
+        let batch = self
+            .plugin
+            .open_pdf_imports()
+            .map_err(|error| plugin_error(&error))?;
+        let mut sources = Vec::new();
+        let result = (|| {
+            if batch.deliveries.len() > 64 || !batch.rejections.is_empty() {
+                return Err(plugin_error("picker_failed"));
+            }
+            for delivery in &batch.deliveries {
+                sources.push(self.register_delivery(delivery, true)?);
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            for delivery in batch.deliveries.iter().skip(sources.len()) {
+                let _ = self.plugin.discard(&delivery.bridge_token);
+            }
+            for source in sources {
+                let _ = self.close(&source.source_id);
+            }
+            return Err(error);
+        }
+        Ok(sources)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn save_pdf_copy(
+        &self,
+        request: &str,
+        encoded: &str,
+        byte_count: usize,
+        export: bool,
+    ) -> Result<AndroidSourceSummary, CoreError> {
+        let response = self
+            .plugin
+            .save_pdf_copy(request, encoded, export)
+            .map_err(|error| plugin_error(&error))?;
+        let delivery = &response.delivery;
+        let result = validate_pdf_delivery(delivery, response.byte_count, byte_count as u64)
+            .and_then(|()| self.register_delivery(delivery, export));
+        if result.is_err() {
+            let _ = self.plugin.close(&delivery.bridge_token);
+        }
+        result
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn cancel_pdf_save(&self, request: &str) {
+        self.plugin.cancel_pdf_save(request);
     }
 
     /// Returns safe provider metadata without exposing native authority.
@@ -1708,6 +1775,24 @@ fn validate_diagnostic_share(json: &str) -> Result<(), CoreError> {
 }
 
 #[cfg(any(target_os = "android", test))]
+fn validate_pdf_delivery(
+    delivery: &BridgeDelivery,
+    observed: u64,
+    expected: u64,
+) -> Result<(), CoreError> {
+    if !delivery.read_granted {
+        return Err(plugin_error("permission_revoked"));
+    }
+    if delivery.delivery_kind != "create_result"
+        || observed != expected
+        || delivery.byte_length.is_some_and(|n| n != observed)
+    {
+        return Err(plugin_error("write_verification_failed"));
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
 fn plugin_error(error: &str) -> CoreError {
     let reason = [
         "picker_cancelled",
@@ -1906,6 +1991,39 @@ mod tests {
             persisted_write: false,
             seekable: false,
         }
+    }
+
+    #[test]
+    fn pdf_save_rejects_revoked_or_partial_provider_receipts_without_logging_authority() {
+        let mut created = delivery("PRIVATE", "strong");
+        created.delivery_kind = "create_result".into();
+        assert!(validate_pdf_delivery(&created, 80, 80).is_ok());
+        assert_eq!(
+            validate_pdf_delivery(&created, 30, 80)
+                .unwrap_err()
+                .category,
+            CoreErrorCategory::PartialWritePrevented
+        );
+        created.byte_length = Some(30);
+        assert!(validate_pdf_delivery(&created, 80, 80).is_err());
+        created.read_granted = false;
+        let failure = validate_pdf_delivery(&created, 80, 80).unwrap_err();
+        assert_eq!(failure.category, CoreErrorCategory::PermissionRevoked);
+        assert!(!serde_json::to_string(&failure).unwrap().contains("PRIVATE"));
+    }
+
+    #[test]
+    fn pdf_save_import_grants_never_displace_the_active_provider_source() {
+        let host = AndroidSourceHost::new_for_tests();
+        let first = delivery("first", "strong");
+        let original = host.accept_delivery(&first).unwrap();
+        let mut input = first.clone();
+        input.write_granted = false;
+        let import = host.register_delivery(&input, true).unwrap();
+        assert_ne!(original.source_id, import.source_id);
+        assert!(!import.grant.write);
+        assert_eq!(host.accept_delivery(&first).unwrap(), original);
+        assert_eq!(host.resource_snapshot().unwrap().sources, 2);
     }
 
     #[test]

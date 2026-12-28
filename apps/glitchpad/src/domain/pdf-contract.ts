@@ -1,8 +1,17 @@
-import type { ExternalRevision } from './contracts';
+import type { ExternalRevision, ShellSession } from './contracts';
 
 export const PDF_CONTRACT_VERSION = 1 as const;
 export const PDF_ENGINE_VERSION = '6.5.438' as const;
 export type PdfPlatform = 'desktop' | 'android';
+// A recovered copy has a memory source but still uses the device's rendering limits.
+export function pdfPlatform(session: ShellSession): PdfPlatform {
+  return session.source.kind === 'document_uri' ||
+    (session.source.kind === 'memory' &&
+      typeof navigator !== 'undefined' &&
+      /android/iu.test(navigator.userAgent))
+    ? 'android'
+    : 'desktop';
+}
 export const PDF_LIMITS = Object.freeze({
   desktop: { sourceBytes: 512 * 1024 * 1024, surfaceBytes: 200 * 1024 * 1024 },
   android: { sourceBytes: 256 * 1024 * 1024, surfaceBytes: 96 * 1024 * 1024 },

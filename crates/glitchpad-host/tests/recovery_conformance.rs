@@ -206,7 +206,7 @@ fn future_schema_is_preserved_and_counted_against_quota() {
     let store = RecoveryStore::open_with_clock(&directory.0, 1024 * 1024, TestClock::new(NOW))
         .expect("open store");
     let id = Uuid::new_v4();
-    let bytes = format!(r#"{{"schema_version":2,"record_id":"{id}","future_payload":"private"}}"#)
+    let bytes = format!(r#"{{"schema_version":3,"record_id":"{id}","future_payload":"private"}}"#)
         .into_bytes();
     let path = directory.0.join(format!("{id}.json"));
     fs::write(&path, &bytes).expect("write future fixture");

@@ -96,6 +96,16 @@ class SourceRangeTransport extends PDFDataRangeTransport {
     }
   }
   private async read(begin: number, end: number): Promise<void> {
+    // PDF.js consumes exactly one reply per requested range, even when
+    // acquiring those bytes takes several bounded provider calls.
+    const length = end - begin;
+    if (
+      length >
+      PDF_LIMITS[this.lease.platform].surfaceBytes / PDF_LIMITS.rangeConcurrency
+    )
+      throw new PdfFailure('source_limit');
+    const combined =
+      length > PDF_LIMITS.rangeBytes ? new Uint8Array(length) : null;
     for (let offset = begin; offset < end; offset += PDF_LIMITS.rangeBytes) {
       if (this.stopped || this.signal.aborted) return;
       const bytes = await this.lease.read(
@@ -104,8 +114,15 @@ class SourceRangeTransport extends PDFDataRangeTransport {
         this.signal,
       );
       if (this.stopped || this.signal.aborted) return;
-      this.onDataRange(offset, bytes);
+      if (bytes.length !== Math.min(PDF_LIMITS.rangeBytes, end - offset))
+        throw new PdfFailure('source_changed');
+      if (!combined) {
+        this.onDataRange(begin, bytes);
+        return;
+      }
+      combined.set(bytes, offset - begin);
     }
+    if (combined) this.onDataRange(begin, combined);
   }
   override abort(): void {
     this.stopped = true;

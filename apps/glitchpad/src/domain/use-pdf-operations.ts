@@ -92,9 +92,11 @@ export function usePdfOperations({
     report(
       save
         ? 'Waiting for a verified save.'
-        : action.op === 'mark'
-          ? 'Verifying markup…'
-          : 'Preparing pages.',
+        : action.op === 'field'
+          ? 'Verifying field…'
+          : action.op === 'mark'
+            ? 'Verifying markup…'
+            : 'Preparing pages.',
     );
     let committed = false;
     try {
@@ -124,9 +126,11 @@ export function usePdfOperations({
           ? 'PDF saved and verified.'
           : change.history.evicted
             ? 'Pages updated. Oldest undo steps were removed to stay within memory limits.'
-            : action.op === 'mark'
-              ? 'Markup updated.'
-              : 'Pages updated.',
+            : action.op === 'field'
+              ? 'Field updated.'
+              : action.op === 'mark'
+                ? 'Markup updated.'
+                : 'Pages updated.',
       );
     } catch (error) {
       if (!current()) return;

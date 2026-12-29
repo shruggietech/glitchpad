@@ -1,3 +1,4 @@
+import { signable } from './lib/pdf-signing-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFile } from 'node:child_process';
@@ -572,4 +573,115 @@ test('bounded document notes reject excess text and path budgets before commit',
     write(saved.bytes, { op: 'mark', page: 1, target: note.id }),
   );
   assert.deepEqual(bytes, fixture('A'));
+});
+
+test('filled groups and a visible signature survive independent reopening', async (t) => {
+  const { write, dir } = await worker(t);
+  let bytes = signable();
+  const fields = async (source) =>
+    (await write(source, { op: 'inspect' })).index.fields;
+  const pixels = { width: 1, height: 1, rgba: new Uint8Array([0, 0, 0, 255]) };
+  const fill = async (source, label, value) => {
+    const field = (await fields(source)).find((f) => f.label === label);
+    return (
+      await write(source, {
+        op: 'field',
+        id: field.id,
+        value,
+        pixels:
+          field.kind === 'text' || field.kind === 'choice' ? pixels : undefined,
+      })
+    ).bytes;
+  };
+  await assert.rejects(fill(signable(1), 'Name', 'Denied'));
+  await assert.rejects(fill(bytes, 'Name', '01234567890'));
+  await assert.rejects(fill(bytes, 'Choose', 'Invalid'));
+  for (const [label, value] of [
+    ['Name', 'Zoë'],
+    ['Check', 'Yes'],
+    ['Group', 'Yes'],
+    ['Group', 'Other'],
+    ['Choose', 'B'],
+  ])
+    bytes = await fill(bytes, label, value);
+  bytes = (
+    await write(bytes, {
+      op: 'mark',
+      page: 0,
+      value: {
+        ...mark,
+        kind: 'signature',
+        alt: 'described',
+        text: 'Signed by Zoë',
+      },
+      pixels,
+    })
+  ).bytes;
+  bytes = (
+    await write(bytes, {
+      op: 'mark',
+      page: 0,
+      value: { ...mark, id: 'gp-note', text: 'Review' },
+    })
+  ).bytes;
+  bytes = (
+    await write(bytes, {
+      op: 'mark',
+      page: 0,
+      value: {
+        ...mark,
+        id: 'gp-image',
+        rect: [90, 15, 120, 45],
+        kind: 'image',
+        alt: 'described',
+        text: 'Diagram',
+      },
+      pixels,
+    })
+  ).bytes;
+  bytes = (await write(bytes, { op: 'arrange', pages: [1, 0] })).bytes;
+  const index = (await write(bytes, { op: 'inspect' })).index;
+  assert.deepEqual(
+    index.marks.map((m) => [m.text, m.page]),
+    [
+      ['Signed by Zoë', 1],
+      ['Review', 1],
+      ['Diagram', 1],
+    ],
+  );
+  assert.deepEqual(
+    index.fields.map((f) => f.value),
+    ['Zoë', 'Yes', 'Other', 'B'],
+  );
+  assert.equal(index.marks[0].kind, 'signature');
+  const path = join(dir, 'signed.pdf');
+  await writeFile(path, bytes);
+  const { stdout } = await run('qpdf', ['--json', path]);
+  const data = JSON.parse(stdout);
+  assert.ok(data.acroform.fields.some((f) => f.value === 'u:Zoë'));
+  const objects = Object.values(data.qpdf[1])
+    .map((o) => o.value)
+    .filter((o) => o?.['/Subtype'] === '/Widget');
+  assert.deepEqual(
+    objects
+      .filter((o) => o['/Parent'])
+      .map((o) => o['/AS'])
+      .sort(),
+    ['/Off', '/Other'],
+  );
+  assert.ok(objects.every((o) => o['/AP']));
+  assert.ok(objects.some((o) => o['/V'] === 'u:B' && o['/I'][0] === 1));
+  const moved = { ...index.marks[0], rect: [30, 50, 120, 110] };
+  bytes = (
+    await write(bytes, { op: 'mark', page: 1, target: moved.id, value: moved })
+  ).bytes;
+  assert.deepEqual(
+    (await write(bytes, { op: 'inspect' })).index.marks[0].rect,
+    moved.rect,
+  );
+  bytes = (await write(bytes, { op: 'mark', page: 1, target: moved.id })).bytes;
+  assert.deepEqual(
+    (await write(bytes, { op: 'inspect' })).index.marks.map((m) => m.kind),
+    ['note', 'image'],
+  );
 });

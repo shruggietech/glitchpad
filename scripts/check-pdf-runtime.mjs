@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { installNativeSeams } from './check-android-authoring-layout.mjs';
 
+import { signable } from './lib/pdf-signing-fixture.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dist = resolve(root, 'apps/glitchpad/dist');
 const legacy = process.argv.includes('--legacy');
@@ -302,6 +303,20 @@ try {
     window.Worker = ObservedWorker;
     window.__TAURI_INTERNALS__.invoke = async function (command, args) {
       args = args || {};
+      if (command === 'pdf_signatures') {
+        if (!window.__signatureLibrary)
+          window.__signatureLibrary = { version: 1, revision: 0, entries: [] };
+        if (args.update) {
+          if (args.update.revision !== window.__signatureLibrary.revision)
+            throw Error('stale');
+          window.__signatureLibrary = {
+            version: 1,
+            revision: args.update.revision + 1,
+            entries: args.update.entries,
+          };
+        }
+        return window.__signatureLibrary;
+      }
       if (command === 'choose_pdf_imports' && args.image) {
         var item = JSON.parse(JSON.stringify(summary));
         item.source_id = 'raster-import';
@@ -1327,7 +1342,7 @@ try {
     }
     await page.click('button[aria-label="More PDF tools"]');
     await page.waitForSelector('.pdf-tools');
-    await organize('Markup and images');
+    await organize('Fill, sign and mark up');
     await page.waitForSelector('.pdf-mark-list');
   };
   const waitMarks = async (count) =>
@@ -1423,7 +1438,7 @@ try {
     'base64',
   );
   await writeFile(resolve(output, 'authored.pdf'), authored);
-  await page.click('button[aria-label="Close Markup and images"]');
+  await page.click('button[aria-label="Close Fill, sign and mark up"]');
   await closeCase();
   await openMarkup('reopened-marks.pdf', authored);
   await waitMarks(5);
@@ -1442,9 +1457,129 @@ try {
   await waitMarks(4);
   await organize('Undo');
   await waitMarks(5);
-  await page.click('button[aria-label="Close Markup and images"]');
+  await page.click('button[aria-label="Close Fill, sign and mark up"]');
   await closeCase();
   corpus.push({ name: 'markup_and_accessible_images', outcome: 'verified' });
+  await openMarkup('form.pdf', Buffer.from(signable()));
+  for (const [i, value] of ['Ada', 'Yes', 'Other', 'B'].entries()) {
+    await organize('Fill form');
+    await page.waitForSelector('#pdf-field');
+    await page.select('#pdf-field', String(i));
+    if (i === 0) {
+      await page.focus('#pdf-field-value');
+      await page.keyboard.press('End');
+      for (let j = 0; j < 3; j++) await page.keyboard.press('Backspace');
+      await page.type('#pdf-field-value', value);
+    } else await page.select('#pdf-field-value', value);
+    await organize('Apply field');
+    await waitMarks(0);
+  }
+  for (const [i, title] of ['Typed', 'Drawn', 'Imported'].entries()) {
+    await organize('Signature');
+    await page.waitForSelector('#signature-library');
+    await page.type('#signature-name', title);
+    if (!i) await page.type('#signature-typed', 'Ada');
+    else if (i === 1) {
+      await organize('Draw signature');
+      await page.waitForSelector('canvas[data-drawing=true]');
+      const pos = await page.evaluate(function () {
+        var canvas = document.querySelector('canvas.pdf-signature');
+        canvas.scrollIntoView();
+        var box = canvas.getBoundingClientRect();
+        return [box.left + 25, box.top + 25];
+      });
+      await page.mouse.move(...pos);
+      await page.mouse.down();
+      await page.mouse.move(pos[0] + 40, pos[1] + 30);
+      await page.mouse.move(pos[0] + 100, pos[1]);
+      await page.mouse.up();
+    } else {
+      await organize('Import signature');
+      await page.waitForFunction(
+        "document.querySelector('.pdf-signature').width===2",
+      );
+    }
+    if (i < 2) {
+      await organize('Save to library');
+      await page.waitForFunction(
+        function (count) {
+          return (
+            document.querySelector('#signature-library').options.length ===
+            count
+          );
+        },
+        {},
+        i + 2,
+      );
+    }
+    await organize('Place signature');
+    await page.waitForSelector('#mark-text');
+    await page.evaluate(function (y) {
+      var f = document.getElementById('mark-coord-1');
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      ).set.call(f, String(y));
+      f.dispatchEvent(new Event('input', { bubbles: true }));
+    }, [130, 68, 4][i]);
+    await organize('Apply');
+    await waitMarks(i + 1);
+  }
+  await organize('Signature');
+  await page.waitForSelector('#signature-library');
+  await page.select('#signature-library', '0');
+  await page.type('#signature-name', ' revised');
+  await organize('Update saved signature');
+  await page.waitForFunction(
+    "document.querySelector('#signature-library').options[1].textContent==='Typed revised'",
+  );
+  await organize('Back to markup');
+  await organize('Signature');
+  await page.waitForSelector('#signature-library');
+  await page.select('#signature-library', '0');
+  await organize('Place signature');
+  await page.waitForSelector('#mark-text');
+  await organize('Apply');
+  await waitMarks(4);
+  await organize('Undo');
+  await waitMarks(3);
+  await organize('Signature');
+  await page.waitForSelector('#signature-library');
+  await page.select('#signature-library', '0');
+  await organize('Delete saved signature');
+  await page.waitForFunction(
+    "document.querySelector('#signature-library').options.length===2",
+  );
+  await organize('Back to markup');
+  await organize('Save As');
+  await page.waitForFunction('window.__pdfOutputs.length===4');
+  await waitMarks(3);
+  const signed = Buffer.from(
+    await page.evaluate(function () {
+      return window.__pdfOutputs[3].encoded;
+    }),
+    'base64',
+  );
+  await writeFile(resolve(output, 'signed.pdf'), signed);
+  await page.click('button[aria-label="Close Fill, sign and mark up"]');
+  await closeCase();
+  await openMarkup('signed.pdf', signed);
+  await waitMarks(3);
+  await organize('Fill form');
+  await page.waitForSelector('#pdf-field');
+  for (const [i, value] of ['Ada', 'Yes', 'Other', 'B'].entries()) {
+    await page.select('#pdf-field', String(i));
+    assert.equal(
+      await page.evaluate(function () {
+        return document.querySelector('#pdf-field-value').value;
+      }),
+      value,
+    );
+  }
+  await organize('Back to markup');
+  await page.click('button[aria-label="Close Fill, sign and mark up"]');
+  await closeCase();
+  corpus.push({ name: 'fill_and_sign', outcome: 'verified' });
   await page.evaluate(function () {
     window.__pdfOutputs = null;
     window.__pdfImports = null;

@@ -144,6 +144,7 @@ pub fn run() {
         images::cancel_image_render,
         images::export_image_entry,
         inventory_recovery,
+        pdf_signatures,
         load_preferences,
         persist_preferences,
         load_session_state,
@@ -198,6 +199,7 @@ pub fn run() {
         images::cancel_image_render,
         images::export_image_entry,
         inventory_recovery,
+        pdf_signatures,
         load_preferences,
         persist_preferences,
         load_session_state,
@@ -294,6 +296,11 @@ pub fn run() {
             };
             app.manage(recovery_state);
             app.manage(application_state_for(app));
+            app.manage(SignatureHost(
+                app.path().app_local_data_dir().ok().and_then(|root| {
+                    app_state::ApplicationStateStore::open(root.join("signatures-v1")).ok()
+                }),
+            ));
             #[cfg(not(mobile))]
             {
                 app.manage(lifecycle_probe);
@@ -368,6 +375,22 @@ pub fn run() {
         #[cfg(not(target_os = "macos"))]
         let _ = (app, event);
     });
+}
+
+struct SignatureHost(Option<app_state::ApplicationStateStore>);
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn pdf_signatures(
+    state: tauri::State<'_, SignatureHost>,
+    update: Option<app_state::SignatureCollection>,
+) -> Result<app_state::SignatureCollection, &'static str> {
+    state
+        .0
+        .as_ref()
+        .ok_or("signature_store_unavailable")?
+        .signatures(update)
+        .map_err(|_| "signature_store_failed")
 }
 
 #[tauri::command]

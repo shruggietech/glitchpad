@@ -6,6 +6,7 @@ const types = {
   highlight: 'Highlight',
   note: 'Text',
   image: 'Stamp',
+  signature: 'Stamp',
 };
 const round = (n) => Math.round(n * 100) / 100;
 function check(ok) {
@@ -57,7 +58,9 @@ function validate(m, box) {
   );
   check(
     ['unset', 'decorative', 'described'].includes(alt) &&
-      (kind === 'image' || alt === 'unset'),
+      (kind === 'signature'
+        ? alt === 'described'
+        : kind === 'image' || alt === 'unset'),
   );
   if (kind === 'image' && alt !== 'described') check(!text);
   if (kind === 'note' || kind === 'text' || alt === 'described')
@@ -87,7 +90,7 @@ function readMark(doc, page, ref, pdf) {
         : (a.get('InkList')?.[0] ?? []),
   };
   validate(m, page.view);
-  if (kind === 'image') {
+  if (kind === 'image' || kind === 'signature') {
     const key = a.get('StructParent');
     if (m.alt === 'described') {
       check(Number.isSafeInteger(key));
@@ -131,7 +134,7 @@ export async function inspectMarks(doc, pdf) {
   }
   return { marks, pages, foreign };
 }
-function helpers(doc, pdf) {
+export function helpers(doc, pdf) {
   const dict = (values) => {
     const d = new pdf.Dict(doc.xref);
     for (const [k, v] of Object.entries(values)) d.set(k, v);
@@ -149,7 +152,7 @@ function helpers(doc, pdf) {
     );
   return { dict, add, stream, name: pdf.Name.get };
 }
-function raster(pixels, { name, stream }, limit) {
+export function raster(pixels, { name, stream }, limit) {
   const { width, height, rgba } = pixels;
   check(
     [width, height].every((n) => Number.isInteger(n) && n > 0 && n <= 16384) &&
@@ -304,7 +307,7 @@ export async function editMark(doc, command, pdf, limit) {
   for (const key of ['T', 'CreationDate', 'Subj'])
     if (old?.has(key)) a.set(key, old.getRaw(key));
   let bitmap;
-  if (m.kind === 'image' || m.kind === 'text') {
+  if (m.kind === 'image' || m.kind === 'signature' || m.kind === 'text') {
     bitmap = pixels
       ? raster(pixels, tools, limit)
       : old

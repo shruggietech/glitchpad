@@ -1,6 +1,7 @@
 // One request per worker. Only vetted, hash-pinned PDF.js internals are passed
 // by pdf-worker-compatibility.mjs. Never pass parser messages to the WebView.
 import { editMark, inspectMarks } from './pdf-marks.mjs';
+import { inspectFields, editField } from './pdf-forms.mjs';
 class Refusal extends Error {}
 function requirePdf(valid, code = 'unsupported') {
   if (!valid) throw new Refusal(code);
@@ -575,15 +576,19 @@ export async function assemblePdf({ source, command, limit }, pdf) {
         sourceCount: count,
         pageCount: count,
         importedCounts: [],
-        index: await inspectMarks(docs[0], pdf),
+        index: {
+          ...(await inspectMarks(docs[0], pdf)),
+          fields: inspectFields(docs[0], pdf),
+        },
       };
+    if (command.op === 'field') editField(docs[0], command, pdf, limit);
     const editing = command.op === 'mark';
     const attach = editing
       ? await editMark(docs[0], command, pdf, limit)
       : undefined;
     const infos = plan(
       docs,
-      editing
+      editing || command.op === 'field'
         ? { op: 'arrange', pages: Array.from({ length: count }, (_, i) => i) }
         : command,
     );

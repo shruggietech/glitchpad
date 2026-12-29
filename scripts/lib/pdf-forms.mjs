@@ -146,6 +146,30 @@ function groups(doc, pdf) {
     }
     if (kind === 'unsupported') options = [];
     if (!readable) kind = 'unsupported';
+    // Repeated widgets may have different aspect ratios. Deduplicate only
+    // equivalent raster sizes and retain the per-widget mapping in the worker.
+    const sizes = [],
+      slots = [],
+      bySize = new Map();
+    if (kind === 'text' || kind === 'choice') {
+      for (const w of widgets) {
+        const [x, y, r, t] = w.getArray('Rect');
+        const dx = Math.abs(r - x),
+          dy = Math.abs(t - y);
+        if (![dx, dy].every((n) => n >= 0.1 && n <= 1e6)) {
+          kind = 'unsupported';
+          break;
+        }
+        const scale = Math.min(3, 2048 / dx, 1024 / dy);
+        const size = [Math.ceil(dx * scale), Math.ceil(dy * scale)];
+        const key = size.join('x');
+        if (!bySize.has(key)) {
+          bySize.set(key, sizes.length);
+          sizes.push(size);
+        }
+        slots.push(bySize.get(key));
+      }
+    }
     const info = {
       id: ref.toString(),
       label: decode(field.get('TU')) || full || 'Field ' + (result.length + 1),
@@ -155,10 +179,9 @@ function groups(doc, pdf) {
       maxLength,
       multiline: Boolean(flags & 4096),
       readOnly: !!(flags & 1) || kind === 'unsupported',
-      width,
-      height,
+      sizes,
     };
-    result.push({ info, field, widgets, states });
+    result.push({ info, field, widgets, states, slots });
   }
   for (const ref of doc.catalog.acroForm?.get('Fields') ?? [])
     visit(ref, '', {});
@@ -169,7 +192,7 @@ export function inspectFields(doc, pdf) {
   return groups(doc, pdf).map((g) => g.info);
 }
 
-export function editField(doc, { id, value, pixels }, pdf, limit) {
+export function editField(doc, { id, value, appearances }, pdf, limit) {
   const group = groups(doc, pdf).find((g) => g.info.id === id);
   requireForm(
     group &&
@@ -199,8 +222,18 @@ export function editField(doc, { id, value, pixels }, pdf, limit) {
         (info.multiline || !/[\r\n]/.test(value)),
     );
   field.set('V', pdf.stringToAsciiOrUTF16BE(value));
-  const bitmap = raster(pixels, helpers(doc, pdf), limit);
-  for (const w of widgets) {
+  requireForm(
+    Array.isArray(appearances) &&
+      appearances.length === info.sizes.length &&
+      appearances.reduce((n, p) => n + p.rgba.length, 0) <= limit,
+  );
+  const bitmaps = info.sizes.map(([width, height], i) => {
+    const p = appearances[i];
+    requireForm(p.width === width && p.height === height);
+    return raster(p, helpers(doc, pdf), limit);
+  });
+  for (const [i, w] of widgets.entries()) {
+    const bitmap = bitmaps[group.slots[i]];
     const [x, y, r, t] = w.getArray('Rect');
     const width = Math.abs(r - x),
       height = Math.abs(t - y);

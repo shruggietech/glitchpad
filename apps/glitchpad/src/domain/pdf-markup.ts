@@ -30,14 +30,13 @@ export interface PdfField {
   readOnly: boolean;
   maxLength: number;
   multiline: boolean;
-  width: number;
-  height: number;
+  sizes: [number, number][];
 }
 export type FieldEdit = {
   op: 'field';
   id: string;
   value: string;
-  pixels?: Pixels;
+  appearances?: Pixels[];
 };
 export interface MarkIndex {
   fields: PdfField[];

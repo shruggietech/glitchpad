@@ -98,8 +98,10 @@ export async function writePdfPages({
     imports.length > PDF_LIMITS.pages ||
     imports.reduce((n, b) => n + b.length, source.length) > limit ||
     ('pages' in command && !count(command.pages.length)) ||
-    ((command.op === 'mark' || command.op === 'field') &&
-      (command.pixels?.rgba.length ?? 0) > limit)
+    (command.op === 'field' &&
+      (command.appearances ?? []).reduce((sum, p) => sum + p.rgba.length, 0) >
+        limit) ||
+    (command.op === 'mark' && (command.pixels?.rgba.length ?? 0) > limit)
   )
     throw new PdfWriterError('size');
   active = true;

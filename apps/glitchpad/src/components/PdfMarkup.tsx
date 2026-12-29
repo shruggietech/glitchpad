@@ -395,7 +395,12 @@ export function PdfMarkup({
               }}
             />
           ) : (
-            <PdfFill fields={index.fields} apply={invoke} locked={locked} />
+            <PdfFill
+              limit={pdfEditLimit(session)}
+              fields={index.fields}
+              apply={invoke}
+              locked={locked}
+            />
           )}
         </>
       )}

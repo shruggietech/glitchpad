@@ -6,35 +6,36 @@ import {
   TextInput,
   Textarea,
 } from '../../../../brand/web/react/server';
+import { fitFieldLines } from '../domain/pdf-field-lines';
 import type { PdfField, FieldEdit, Pixels } from '../domain/pdf-markup';
 
-function fieldAppearance(field: PdfField, value: string): Pixels {
+function fieldAppearance(
+  field: PdfField,
+  value: string,
+  [width, height]: [number, number],
+): Pixels {
   const label =
     field.kind === 'choice'
       ? field.options.find((o) => o.value === value)?.label
       : value;
   if (label === undefined) throw Error();
-  const lines = label.split(/\r\n?|\n/);
-  const scale = Math.min(3, 2048 / field.width, 1024 / field.height);
-  const width = Math.ceil(field.width * scale),
-    height = Math.ceil(field.height * scale);
   if (width < 4 || height < 4) throw Error();
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error();
-  ctx.font = '100px sans-serif';
-  const longest = lines.reduce(
-    (n, l) => Math.max(n, ctx.measureText(l).width),
-    1,
+  const { size, lines } = fitFieldLines(
+    label,
+    width - 4,
+    height - 2,
+    42,
+    field.multiline,
+    (text, n) => {
+      ctx.font = n + 'px sans-serif';
+      return ctx.measureText(text).width;
+    },
   );
-  const size = Math.min(
-    14 * scale,
-    (height - 2) / (lines.length * 1.3),
-    (100 * (width - 4)) / longest,
-  );
-  if (size < 2) throw Error();
   ctx.font = size + 'px sans-serif';
   ctx.textBaseline = 'middle';
   lines.forEach((line, i) => {
@@ -56,9 +57,11 @@ function fieldAppearance(field: PdfField, value: string): Pixels {
 export function PdfFill({
   fields,
   apply,
+  limit,
   locked,
 }: {
   fields: PdfField[];
+  limit: number;
   apply: (edit: FieldEdit) => void;
   locked: boolean;
 }) {
@@ -67,9 +70,11 @@ export function PdfFill({
   const [error, setError] = useState(false);
   const field = fields[index];
   const value = draft ?? field.value;
+  const oversized =
+    field.sizes.reduce((sum, [w, h]) => sum + w * h * 4, 0) > limit;
   const props = {
     value,
-    disabled: field.readOnly,
+    disabled: field.readOnly || oversized,
     maxLength: field.maxLength,
     onChange: (e: { target: { value: string } }) => {
       setDraft(e.target.value);
@@ -77,12 +82,12 @@ export function PdfFill({
     },
   };
   function submit() {
+    if (oversized) return;
     try {
-      const pixels =
-        field.kind === 'text' || field.kind === 'choice'
-          ? fieldAppearance(field, value)
-          : undefined;
-      apply({ op: 'field', id: field.id, value, pixels });
+      const appearances = field.sizes.map((size) =>
+        fieldAppearance(field, value, size),
+      );
+      apply({ op: 'field', id: field.id, value, appearances });
     } catch {
       setError(true);
     }
@@ -130,7 +135,7 @@ export function PdfFill({
               ) : (
                 <Select
                   value={value}
-                  disabled={field.readOnly}
+                  disabled={field.readOnly || oversized}
                   onChange={props.onChange}
                 >
                   {!field.options.some((o) => o.value === value) && (
@@ -153,6 +158,11 @@ export function PdfFill({
           />
           {field.readOnly ? (
             <p>This field is read-only.</p>
+          ) : oversized ? (
+            <p>
+              This field needs more image memory than is available for a form
+              edit.
+            </p>
           ) : (
             <Button disabled={value === field.value} onClick={submit}>
               Apply field

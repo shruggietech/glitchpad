@@ -588,8 +588,11 @@ test('filled groups and a visible signature survive independent reopening', asyn
         op: 'field',
         id: field.id,
         value,
-        pixels:
-          field.kind === 'text' || field.kind === 'choice' ? pixels : undefined,
+        appearances: field.sizes.map(([width, height]) => ({
+          width,
+          height,
+          rgba: new Uint8Array(width * height * 4).fill(255),
+        })),
       })
     ).bytes;
   };
@@ -684,4 +687,68 @@ test('filled groups and a visible signature survive independent reopening', asyn
     (await write(bytes, { op: 'inspect' })).index.marks.map((m) => m.kind),
     ['note', 'image'],
   );
+});
+
+test('repeated text widgets keep distinct proportions and share equal-sized artwork', async (t) => {
+  const { write, dir } = await worker(t);
+  const source = new Uint8Array(
+    serializePdfObjects(
+      [
+        '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> /Annots [5 0 R 6 0 R 7 0 R] >>',
+        '<< /FT /Tx /T (Repeated) /Ff 4096 /Kids [5 0 R 6 0 R 7 0 R] >>',
+        ...['10 10 210 30', '10 40 60 140', '10 150 210 170'].map(
+          (rect) =>
+            '<< /Subtype /Widget /Type /Annot /P 3 0 R /Parent 4 0 R /Rect [' +
+            rect +
+            '] >>',
+        ),
+        '<< /Title (Repeated) >>',
+      ],
+      1,
+      8,
+    ),
+  );
+  const [field] = (await write(source, { op: 'inspect' })).index.fields;
+  assert.deepEqual(field.sizes, [
+    [600, 60],
+    [150, 300],
+  ]);
+  const appearances = field.sizes.map(([width, height]) => ({
+    width,
+    height,
+    rgba: new Uint8Array(width * height * 4).fill(255),
+  }));
+  const command = {
+    op: 'field',
+    id: field.id,
+    value: 'A paragraph',
+    appearances,
+  };
+  await assert.rejects(
+    write(source, { ...command, appearances: appearances.slice(0, 1) }),
+  );
+  await assert.rejects(
+    write(source, { ...command, appearances: appearances.slice().reverse() }),
+  );
+  const result = await write(source, command);
+  const path = join(dir, 'repeated.pdf');
+  await writeFile(path, result.bytes);
+  const { stdout } = await run('qpdf', ['--json', path]);
+  const objects = JSON.parse(stdout).qpdf[1];
+  const images = Object.values(objects)
+    .filter((o) => o.value?.['/Subtype'] === '/Widget')
+    .map((o) => {
+      const ref = o.value['/AP']['/N'];
+      const im =
+        objects['obj:' + ref].stream.dict['/Resources']['/XObject']['/Im'];
+      const dict = objects['obj:' + im].stream.dict;
+      return [dict['/Width'], dict['/Height']];
+    });
+  assert.deepEqual(images, [
+    [600, 60],
+    [150, 300],
+    [600, 60],
+  ]);
 });

@@ -21,3 +21,9 @@ All four requirements and four success criteria have test owners. FR01 and SC1 m
 ### Shared verification
 
 The pinned Linux toolchain completed the frozen install and `cargo xtask check`. Passed 279 Rust tests (one reference-host measurement ignored), 769 frontend tests, 73 site browser tests and 29 PDF checks in the separate CI PDF suite. The advisory threshold passed with one low-severity npm finding. BrandBuilder 2.0.3 passed 31 checks on the shipped tree and the glyph check reported four existing imported geometry warnings and zero failures. Running the verifier inside the temporary validation tree rewrote its generated report. Restored the original report and repeated the full check.
+
+### PR 309 review follow-up
+
+- [Paragraph wrapping](https://github.com/shruggietech/glitchpad/pull/309#discussion_r5081728148) now measures wrapped lines at each candidate font size. [Layout tests](../../apps/glitchpad/src/domain/pdf-field-lines.test.ts) exercise paragraphs, explicit line breaks and long words.
+- [Repeated widgets](https://github.com/shruggietech/glitchpad/pull/309#discussion_r5081728155) now use one bounded image per distinct raster size. The writer test checks three widgets with two aspect ratios through qpdf and rejects missing or misordered images.
+- The frontend check passed 771 tests and the PDF suite passed 30. Both production browser journeys passed again. qpdf read back the four field families and three stamp descriptions in both files. Poppler rendered both. Type checking, lint and the ten writer tests also passed after refining the message for oversized fields.

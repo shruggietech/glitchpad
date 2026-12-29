@@ -1387,9 +1387,20 @@ try {
   });
   await page.mouse.move(...area);
   await page.mouse.down();
-  await page.mouse.move(area[0] + 28, area[1] + 36, { steps: 6 });
+  await page.mouse.move(area[0] + 28, area[1], { steps: 6 });
   await page.mouse.up();
   await page.waitForSelector('#mark-color');
+  await page.evaluate(function () {
+    var size = document.getElementById('mark-size');
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    ).set.call(size, '24');
+    size.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForFunction(
+    "document.getElementById('mark-coord-3').value==='24'",
+  );
   await organize('Apply');
   await waitMarks(4);
   await organize('Image');

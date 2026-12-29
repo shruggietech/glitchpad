@@ -112,3 +112,10 @@ export function pointBounds(points: number[], box: Box, padding: number): Box {
   }
   return result;
 }
+
+// The annotation rectangle is also the clipping box of its saved appearance.
+// Keep the centerline fixed and let only the page crop trim the round caps.
+export function strokeBounds(mark: Mark, box: Box): Mark {
+  if (mark.kind !== 'ink' && mark.kind !== 'marker') return mark;
+  return { ...mark, rect: pointBounds(mark.points, box, mark.size / 2) };
+}

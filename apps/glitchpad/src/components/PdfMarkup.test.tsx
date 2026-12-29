@@ -4,6 +4,7 @@ import {
   viewPoint,
   reshape,
   pointBounds,
+  strokeBounds,
   type Box,
   type Mark,
 } from '../domain/pdf-markup';
@@ -18,6 +19,26 @@ describe('markup geometry', () => {
     expect(pagePoint(crop, 90, 0, 0)).toEqual([-20, 30]);
     expect(pagePoint(crop, 270, 0, 0)).toEqual([380, 230]);
   });
+  for (const kind of ['ink', 'marker'] as const) {
+    it(
+      'recomputes ' +
+        kind +
+        ' bounds for the final width without moving the path',
+      () => {
+        const points = [10, 100, 50, 100];
+        const mark = { kind, rect: [9, 99, 51, 101], points, size: 24 } as Mark;
+        const thick = strokeBounds(mark, crop);
+        expect(thick.rect).toEqual([-2, 88, 62, 112]);
+        expect(thick.points).toEqual(points);
+        expect(strokeBounds({ ...thick, size: 4 }, crop).rect).toEqual([
+          8, 98, 52, 102,
+        ]);
+        expect(
+          strokeBounds({ ...mark, points: [-20, 31, 378, 230] }, crop).rect,
+        ).toEqual(crop);
+      },
+    );
+  }
   it('moves and scales all stroke points, clamps padding at the crop', () => {
     const points = [-20, 31, 20, 71];
     expect(pointBounds(points, crop, 3)).toEqual([-20, 30, 23, 74]);

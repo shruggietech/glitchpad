@@ -12,6 +12,7 @@ import {
   inspectPdf,
   pagePoint,
   pointBounds,
+  strokeBounds,
   reshape,
   type Mark,
   type Box,
@@ -282,7 +283,7 @@ export function PdfMarkup({
         op: 'mark',
         page: draft.page,
         target: draft.target,
-        value: m,
+        value: strokeBounds(m, box),
         pixels,
       });
     } catch (e) {
@@ -535,13 +536,18 @@ export function PdfMarkup({
                     max={144}
                     value={m.size}
                     onChange={(e) =>
-                      update({
-                        ...m,
-                        size: Math.min(
-                          144,
-                          Math.max(1, Number(e.target.value)),
+                      update(
+                        strokeBounds(
+                          {
+                            ...m,
+                            size: Math.min(
+                              144,
+                              Math.max(1, Number(e.target.value)),
+                            ),
+                          },
+                          index!.pages[draft.page].box,
                         ),
-                      })
+                      )
                     }
                   />
                 }
@@ -564,7 +570,11 @@ export function PdfMarkup({
             />
           </div>
           <p>Position and dimensions in PDF units</p>
-          <Geometry mark={m} update={update} />
+          <Geometry
+            key={m.kind === 'text' ? 'text' : m.size}
+            mark={m}
+            update={update}
+          />
           <div className="pdf-tool-actions">
             <Button onClick={apply}>Apply</Button>
             <Button

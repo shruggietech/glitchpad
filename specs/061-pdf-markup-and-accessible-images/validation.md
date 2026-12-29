@@ -29,3 +29,7 @@ The [manual guide](quickstart.md) remains applicable to installed systems. Physi
 ### Shared gates
 
 The Linux validation container used the frozen install, Node 24.22.2 and Rust 1.96.0. The Rust suite passed 278 tests with one packaged reference-host measurement ignored. All 766 frontend tests and 28 PDF worker and contract tests passed. The advisory gate passed with one low-severity npm finding. The first site run lacked the pinned browser executable. After installation all 73 site browser checks passed. The pinned BrandBuilder verifier passed 31 checks on the shipped kit with its tooling staged separately. The glyph validator reported four existing imported-geometry warnings and zero failures.
+
+## Review round one • 2026-12-28
+
+[Stroke clipping](https://github.com/shruggietech/glitchpad/pull/308#discussion_r5081043523) occurred because the old annotation rectangle still clipped a thicker pen. Recompute from the centerline and final half-width on thickness change and application. Clamp at the crop boundary. Added tests for ink and freehand highlights including increases, decreases and cropped edges. All 12 targeted tests, frontend lint, type checking, production build and both browser journeys passed. For a stroke increased from 3 to 24, qpdf confirmed the same 24-unit annotation height, 24-unit appearance height and 12-unit centerline offset in both outputs.

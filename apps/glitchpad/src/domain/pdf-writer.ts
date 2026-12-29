@@ -1,15 +1,19 @@
 import { PDF_LIMITS } from './pdf-contract';
 
+import type { MarkEdit, MarkIndex } from './pdf-markup';
 // An edit stages both source and result. Reserve room for the worker's graph,
 // transfer copies, bounded decoded streams and serializer buffers.
 export function pdfWriterInputLimit(android: boolean): number {
   return (android ? 8 : 16) * 1024 * 1024;
 }
 export type PdfPageCommand =
+  | MarkEdit
+  | { op: 'inspect' }
   | { op: 'arrange' | 'export'; pages: readonly number[] }
   | { op: 'insert'; before: number; imports: readonly Uint8Array[] };
 export interface PdfWriterResult {
   bytes: Uint8Array;
+  index?: MarkIndex;
   sourceCount: number;
   pageCount: number;
   importedCounts: number[];
@@ -23,11 +27,11 @@ type Request = {
 const failures = {
   busy: 'Another PDF is being prepared. Try again when it finishes.',
   size: 'This edit exceeds the PDF writer’s memory or page limit.',
-  protected: 'Encrypted or digitally signed PDFs cannot be reorganized.',
+  protected: 'Encrypted or digitally signed PDFs cannot be edited.',
   relationship:
     'This change would break PDF links, forms, or structure. Keep related pages together.',
   unsupported: 'This PDF contains features the page writer cannot preserve.',
-  failed: 'Could not verify these pages. No PDF was written.',
+  failed: 'Could not verify this edit. No PDF was written.',
 };
 export class PdfWriterError extends Error {
   constructor(code: unknown) {
@@ -59,6 +63,12 @@ function isResult(
     !importedCounts.every(count)
   )
     return false;
+  if (command.op === 'inspect' || command.op === 'mark')
+    return (
+      pageCount === sourceCount &&
+      !importedCounts.length &&
+      (command.op === 'mark' || !!value.index)
+    );
   return command.op === 'insert'
     ? importedCounts.length === command.imports.length &&
         pageCount === importedCounts.reduce((a, b) => a + b, sourceCount)
@@ -80,7 +90,8 @@ export async function writePdfPages({
     !source.length ||
     imports.length > PDF_LIMITS.pages ||
     imports.reduce((n, b) => n + b.length, source.length) > limit ||
-    (command.op !== 'insert' && !count(command.pages.length))
+    ('pages' in command && !count(command.pages.length)) ||
+    (command.op === 'mark' && (command.pixels?.rgba.length ?? 0) > limit)
   )
     throw new PdfWriterError('size');
   active = true;

@@ -1,5 +1,6 @@
 // One request per worker. Only vetted, hash-pinned PDF.js internals are passed
 // by pdf-worker-compatibility.mjs. Never pass parser messages to the WebView.
+import { editMark, inspectMarks } from './pdf-marks.mjs';
 class Refusal extends Error {}
 function requirePdf(valid, code = 'unsupported') {
   if (!valid) throw new Refusal(code);
@@ -412,7 +413,7 @@ async function verify(
   editor,
   primary,
   output,
-  { ordered, labels, outlines },
+  { ordered, labels, outlines, figure },
   pdf,
 ) {
   requirePdf(
@@ -527,6 +528,17 @@ async function verify(
         const describe = async (page) => {
           const tree = await page.getStructTree();
           requirePdf(tree, 'relationship');
+          if (page === before && slot === figure?.page) {
+            const container =
+              tree.children.length === 1 && tree.children[0].role === 'Document'
+                ? tree.children[0]
+                : tree;
+            container.children.push({
+              role: 'Figure',
+              children: [{ type: 'annotation' }],
+              alt: figure.text,
+            });
+          }
           return JSON.stringify(tree, (key, value) =>
             key === 'id' ? undefined : value,
           );
@@ -557,8 +569,26 @@ export async function assemblePdf({ source, command, limit }, pdf) {
       requirePdf((count += doc.numPages) <= maxPages, 'size');
       docs.push(doc);
     }
-    const infos = plan(docs, command);
+    if (command.op === 'inspect')
+      return {
+        bytes: source,
+        sourceCount: count,
+        pageCount: count,
+        importedCounts: [],
+        index: await inspectMarks(docs[0], pdf),
+      };
+    const editing = command.op === 'mark';
+    const attach = editing
+      ? await editMark(docs[0], command, pdf, limit)
+      : undefined;
+    const infos = plan(
+      docs,
+      editing
+        ? { op: 'arrange', pages: Array.from({ length: count }, (_, i) => i) }
+        : command,
+    );
     const model = await prepare(infos, pdf);
+    if (attach) model.figure = { page: command.page, text: command.value.text };
     const [primary, ...imports] = docs;
     const editor = new pdf.PDFEditor({ useObjectStreams: false });
     copyCatalog(editor, primary, pdf);
@@ -566,6 +596,7 @@ export async function assemblePdf({ source, command, limit }, pdf) {
     // some single-document numbering rules and drops labels during insertion.
     const write = editor.writePDF.bind(editor);
     editor.writePDF = () => {
+      attach?.(editor);
       if (editor.structTreeKids.length && !editor.rootDict.has('MarkInfo')) {
         const mark = new pdf.Dict();
         mark.set('Marked', true);
@@ -583,6 +614,7 @@ export async function assemblePdf({ source, command, limit }, pdf) {
     pdf.budget.output(bytes.length);
     const output = await openPdf(bytes, 'result', pdf);
     await verify(editor, primary, output, model, pdf);
+    await inspectMarks(output, pdf);
     return {
       bytes,
       pageCount: output.numPages,

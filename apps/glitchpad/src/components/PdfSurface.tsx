@@ -59,6 +59,8 @@ import {
 } from '../domain/metadata';
 import type { MarkdownExternalLinkGateway } from '../domain/markdown-gateway';
 import { writeClipboardText } from '../domain/clipboard-gateway';
+import { PdfMarkup } from './PdfMarkup';
+import { captureAnchor, type SelectionAnchor } from './PdfMarkLayer';
 import './PdfSurface.css';
 
 interface Props {
@@ -108,7 +110,10 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
     const [preparation, setPreparation] = useState<string | null>(null);
     const [password, setPassword] = useState('');
     const [retry, setRetry] = useState(0);
-    const [task, setTask] = useState<'view' | 'page' | 'organize' | null>(null);
+    const anchor = useRef<SelectionAnchor | null>(null);
+    const [task, setTask] = useState<
+      'view' | 'page' | 'organize' | 'markup' | null
+    >(null);
     const [presentation, setPresentation] = useState<ReturnType<
       typeof beginPresentation
     > | null>(null);
@@ -123,12 +128,25 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       const remember = () => {
         if (!pane.current) return;
         const selected = capturePdfSelection(pane.current);
-        if (selected) savedSelection.current = selected;
+        if (selected) {
+          savedSelection.current = selected;
+          anchor.current = captureAnchor(
+            pane.current,
+            controller.state.navigation.rotation,
+          );
+        }
       };
+      const clearAnchor = () => {
+        anchor.current = null;
+      };
+      const reader = pane.current;
+      reader?.addEventListener('pointerdown', clearAnchor);
       document.addEventListener('selectionchange', remember);
       return () => {
+        reader?.removeEventListener('pointerdown', clearAnchor);
         document.removeEventListener('selectionchange', remember);
         savedSelection.current = null;
+        anchor.current = null;
       };
     }, [controller]);
     const preparationAbort = useRef<AbortController | null>(null);
@@ -499,7 +517,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
       },
       dismissModal() {
         if (task) {
-          if (task === 'organize' && pdfOrganizer?.busy)
+          if ((task === 'organize' || task === 'markup') && pdfOrganizer?.busy)
             pdfOrganizer.invoke({ op: 'cancel' });
           else setTask(null);
           return true;
@@ -536,7 +554,9 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
     ]);
     useEffect(() => {
       if (!state.capabilities.view) {
-        setTask((open) => (open === 'organize' ? open : null));
+        setTask((open) =>
+          open === 'organize' || open === 'markup' ? open : null,
+        );
         setSelectedMatch(null);
         setPresentation(null);
       }
@@ -759,6 +779,21 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
             )}
           </div>
         )}
+        {task === 'markup' && pdfOrganizer && (
+          <PdfMarkup
+            key={session.revision}
+            session={session}
+            binding={pdfOrganizer}
+            opener={opener.current}
+            pane={pane}
+            current={view.page}
+            rotation={view.rotation}
+            ready={currentReady}
+            selection={anchor.current}
+            go={go}
+            close={() => setTask(null)}
+          />
+        )}
         {task === 'organize' && pdfOrganizer && (
           <PdfOrganizer
             binding={pdfOrganizer}
@@ -780,6 +815,11 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
           opener={opener.current}
           className="pdf-tools"
         >
+          {pdfOrganizer && (
+            <Button variant="secondary" onClick={() => setTask('markup')}>
+              Markup and images
+            </Button>
+          )}
           {pdfOrganizer && (
             <Button variant="secondary" onClick={() => setTask('organize')}>
               Organize pages

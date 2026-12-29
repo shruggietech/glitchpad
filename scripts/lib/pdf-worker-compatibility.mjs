@@ -145,7 +145,7 @@ export function transformPdfWorker(code) {
     code.slice(0, offset) +
       replacement +
       code.slice(offset + importBlock.length),
-    'const __glitchpadWriter = {LocalPdfManager,PDFEditor,Dict,Name,Ref,BaseStream,PasswordException,stringToAsciiOrUTF16BE,stringToPDFString,setVerbosityLevel};',
+    'const __glitchpadWriter = {LocalPdfManager,PDFEditor,Dict,Name,Ref,Stream,BaseStream,PasswordException,stringToAsciiOrUTF16BE,stringToPDFString,setVerbosityLevel};',
     "if (typeof self !== 'undefined' && typeof __glitchpadInstallWriter === 'function') __glitchpadInstallWriter(self,__glitchpadWriter);",
   ].join('\n');
 }

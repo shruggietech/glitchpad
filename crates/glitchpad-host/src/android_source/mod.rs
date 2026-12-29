@@ -327,10 +327,13 @@ impl AndroidSourceHost {
     }
 
     #[cfg(target_os = "android")]
-    pub(crate) fn choose_pdf_imports(&self) -> Result<Vec<AndroidSourceSummary>, CoreError> {
+    pub(crate) fn choose_pdf_imports(
+        &self,
+        image: bool,
+    ) -> Result<Vec<AndroidSourceSummary>, CoreError> {
         let batch = self
             .plugin
-            .open_pdf_imports()
+            .open_pdf_imports(image)
             .map_err(|error| plugin_error(&error))?;
         let mut sources = Vec::new();
         let result = (|| {

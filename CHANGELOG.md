@@ -8,6 +8,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 - S060 adds a PDF page organizer with range selection, drag and keyboard movement, removal, multi-file insertion, selection export, undo, redo, verified saves and private recovery.
 
+- S061 adds editable PDF text, highlights, drawings, anchored notes and local images with editable alternative text, decorative or unset status.
+
 ### Decisions
 
 2026-12-28. S059 retains the pinned PDF.js worker, enforces attachment limits before export and reuses native destination pickers. The PDF compatibility job now checks writer contracts and the reader journey. Editing and release activation remain future work.
@@ -15,6 +17,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 2026-12-28. The unchanged advisory gate required zbus 6.9.0 in both vendored Linux Tauri plugins for RUSTSEC-2026-0724 and replacement of yanked field-offset 0.3.6 with 0.3.8. The application lock, vendor checksums and notices follow the new resolution.
 
 2026-12-28. S060 reopens staged PDF output before commit and refuses changes that would lose unsupported relationships. Edits use bounded snapshots (16 MiB desktop and 8 MiB Android per writer input set or output). Android uses a new provider document. Restart restores the current snapshot as a detached copy with no overwrite authority.
+
+2026-12-28. S061 extends the pinned PDF.js worker adapter to write standard annotations and appearances. It links image descriptions through the PDF structure tree, keeps the existing snapshot and recovery limits and reuses temporary native imports. Other readers' annotations remain read-only in Glitchpad. Qualification and release documentation remain with #236 and #237.
 
 ## [0.5.0] - Unreleased
 

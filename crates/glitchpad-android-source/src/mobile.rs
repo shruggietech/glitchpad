@@ -97,9 +97,16 @@ impl<R: Runtime> AndroidSource<R> {
     ///
     /// # Errors
     /// Returns the bridge failure on cancellation or an incomplete selection.
-    pub fn open_pdf_imports(&self) -> Result<DeliveryBatch, String> {
+    pub fn open_pdf_imports(&self, image: bool) -> Result<DeliveryBatch, String> {
         self.0
-            .run_mobile_plugin("openPdfImports", ())
+            .run_mobile_plugin(
+                if image {
+                    "openImageImport"
+                } else {
+                    "openPdfImports"
+                },
+                (),
+            )
             .map_err(|error| error.to_string())
     }
 

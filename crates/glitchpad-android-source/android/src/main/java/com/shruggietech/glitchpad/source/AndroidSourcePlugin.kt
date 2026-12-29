@@ -218,11 +218,16 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
-  fun openPdfImports(invoke: Invoke) {
+  fun openPdfImports(invoke: Invoke) = pickImports(invoke, false)
+
+  @Command
+  fun openImageImport(invoke: Invoke) = pickImports(invoke, true)
+
+  private fun pickImports(invoke: Invoke, image: Boolean) {
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
       .addCategory(Intent.CATEGORY_OPENABLE)
-      .setType("application/pdf")
-      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+      .setType(if (image) "image/*" else "application/pdf")
+      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, !image)
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try { startActivityForResult(invoke, intent, "pdfImportsResult") }
     catch (error: Exception) { invoke.reject("picker_failed") }

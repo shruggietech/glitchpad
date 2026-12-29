@@ -302,6 +302,70 @@ try {
     window.Worker = ObservedWorker;
     window.__TAURI_INTERNALS__.invoke = async function (command, args) {
       args = args || {};
+      if (command === 'choose_pdf_imports' && args.image) {
+        var item = JSON.parse(JSON.stringify(summary));
+        item.source_id = 'raster-import';
+        return [item];
+      }
+      if (args.sourceId === 'raster-import') {
+        if (command === 'identify_image_source') return 'png';
+        if (command === 'close_android_source') return;
+        if (command === 'render_image_source') {
+          var tile = document.createElement('canvas');
+          tile.width = 2;
+          tile.height = 1;
+          tile.getContext('2d').fillRect(0, 0, 1, 1);
+          return {
+            source_id: args.sourceId,
+            request_id: args.requestId,
+            external_revision: args.expectedRevision,
+            metadata: {
+              observations: [],
+              statuses: [],
+              unknown_fields: 0,
+              profile_present: false,
+            },
+            failure: null,
+            preview: {
+              kind: 'full',
+              png_bytes: Array.from(
+                atob(tile.toDataURL().split(',')[1]),
+                function (ch) {
+                  return ch.charCodeAt(0);
+                },
+              ),
+              descriptor: {
+                contract_version: 1,
+                family: 'raster',
+                codec: 'png',
+                width: 2,
+                height: 1,
+                display_width: 2,
+                display_height: 1,
+                pixels: 2,
+                decoded_bytes: 8,
+                orientation: 1,
+                color_policy: 'srgb',
+                profile_status: 'absent',
+                alpha: true,
+                bits_per_pixel: 32,
+                limitations: [],
+                capabilities: {
+                  view: true,
+                  inspect_metadata: true,
+                  zoom: true,
+                  edit: false,
+                  save: false,
+                  animate: false,
+                  select_frame: false,
+                  select_entry: false,
+                  export_entry: false,
+                },
+              },
+            },
+          };
+        }
+      }
       if (command === 'choose_pdf_imports' && window.__pdfImports) {
         return Object.keys(window.__pdfImports).map(function (id) {
           var imported = JSON.parse(JSON.stringify(summary));
@@ -1244,6 +1308,143 @@ try {
     );
     await closeCase();
   }
+  const openMarkup = async (name, data) => {
+    await openCase(name, data.length, data);
+    await page.waitForSelector('[data-pdf-ready=true]');
+    if (name === 'markup.pdf') {
+      await page.evaluate(function () {
+        var text = document.querySelector(
+          '.pdf-page[data-current=true] [data-pdf-text-offset]',
+        ).firstChild;
+        var sel = window.getSelection(),
+          range = document.createRange();
+        range.setStart(text, 0);
+        range.setEnd(text, 5);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+    }
+    await page.click('button[aria-label="More PDF tools"]');
+    await page.waitForSelector('.pdf-tools');
+    await organize('Markup and images');
+    await page.waitForSelector('.pdf-mark-list');
+  };
+  const waitMarks = async (count) =>
+    page.waitForFunction(
+      function (n) {
+        return (
+          document.querySelector('[data-pdf-ready=true]') &&
+          document.querySelector('.pdf-mark-list') &&
+          document.querySelectorAll('.pdf-mark-list button').length === n
+        );
+      },
+      { timeout: 15000 },
+      count,
+    );
+  await openMarkup('markup.pdf', editingInput);
+  await organize('Highlight selection');
+  await page.waitForSelector('#mark-text');
+  await page.type('#mark-text', 'Opening words');
+  await organize('Apply');
+  await waitMarks(1);
+  await organize('Text');
+  await page.waitForSelector('#mark-text');
+  await page.type('#mark-text', 'Review copy');
+  await page.evaluate(function () {
+    var field = document.getElementById('mark-coord-1');
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    ).set.call(field, '125');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await organize('Apply');
+  await waitMarks(2);
+  await organize('Note');
+  await page.waitForSelector('#mark-text');
+  await organize('Apply');
+  await page.waitForFunction(
+    "document.querySelector('.pdf-markup [role=status]').textContent.includes('non-empty')",
+  );
+  await page.type('#mark-text', 'Review here');
+  await organize('Apply');
+  await waitMarks(3);
+  await organize('Drawing');
+  await page.waitForSelector('.pdf-mark-gesture');
+  // Let the task surface close and the reader settle at its new height.
+  await page.evaluate(function () {
+    return new Promise(function (resolve) {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(resolve);
+      });
+    });
+  });
+  await page.waitForSelector('.pdf-mark-gesture');
+  const area = await page.evaluate(function () {
+    var b = document.querySelector('.pdf-mark-gesture').getBoundingClientRect();
+    return [b.left + b.width / 3, b.top + b.height / 3];
+  });
+  await page.mouse.move(...area);
+  await page.mouse.down();
+  await page.mouse.move(area[0] + 28, area[1], { steps: 6 });
+  await page.mouse.up();
+  await page.waitForSelector('#mark-color');
+  await page.evaluate(function () {
+    var size = document.getElementById('mark-size');
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    ).set.call(size, '24');
+    size.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForFunction(
+    "document.getElementById('mark-coord-3').value==='24'",
+  );
+  await organize('Apply');
+  await waitMarks(4);
+  await organize('Image');
+  await page.waitForSelector('#mark-alt');
+  await page.select('#mark-alt', 'described');
+  await page.type('#mark-text', 'Two pixels');
+  await organize('Apply');
+  await waitMarks(5);
+  await organize('Undo');
+  await waitMarks(4);
+  await organize('Redo');
+  await waitMarks(5);
+  await organize('Save As');
+  await page.waitForFunction('window.__pdfOutputs.length===3');
+  await waitMarks(5);
+  const authored = Buffer.from(
+    await page.evaluate(function () {
+      return window.__pdfOutputs[2].encoded;
+    }),
+    'base64',
+  );
+  await writeFile(resolve(output, 'authored.pdf'), authored);
+  await page.click('button[aria-label="Close Markup and images"]');
+  await closeCase();
+  await openMarkup('reopened-marks.pdf', authored);
+  await waitMarks(5);
+  await page.evaluate(function () {
+    document.querySelector('.pdf-mark-list button:last-child').scrollIntoView();
+  });
+  await page.tap('.pdf-mark-list button:last-child');
+  await page.waitForSelector('#mark-text');
+  assert.equal(
+    await page.evaluate(function () {
+      return document.querySelector('#mark-text').value;
+    }),
+    'Two pixels',
+  );
+  await organize('Delete');
+  await waitMarks(4);
+  await organize('Undo');
+  await waitMarks(5);
+  await page.click('button[aria-label="Close Markup and images"]');
+  await closeCase();
+  corpus.push({ name: 'markup_and_accessible_images', outcome: 'verified' });
   await page.evaluate(function () {
     window.__pdfOutputs = null;
     window.__pdfImports = null;

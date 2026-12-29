@@ -1,0 +1,90 @@
+.pdf-mark-layer,
+.pdf-mark-gesture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pdf-mark-target,
+.pdf-mark-outline {
+  position: absolute;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px dashed var(--gl-fg);
+  outline: 1px solid var(--gl-panel);
+}
+.pdf-mark-target {
+  pointer-events: auto;
+  cursor: pointer;
+  min-width: 18px;
+  min-height: 18px;
+}
+.pdf-mark-target:focus-visible,
+.pdf-mark-target:hover,
+.pdf-mark-outline {
+  border: 3px solid var(--bb-action-primary);
+  outline: 2px solid var(--gl-panel);
+}
+.pdf-mark-gesture {
+  touch-action: none;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.pdf-mark-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  background: var(--gl-panel);
+  color: var(--gl-fg);
+}
+.pdf-mark-strip span {
+  flex: 1 1 110px;
+}
+.pdf-mark-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pdf-mark-fields .bb-field {
+  margin: 0;
+  min-width: 0;
+}
+.pdf-mark-fields .bb-field__control {
+  width: 100%;
+  box-sizing: border-box;
+}
+.pdf-markup .pdf-tool-actions {
+  margin-block: 8px;
+}
+.pdf-mark-list {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.pdf-mark-list .bb-control {
+  white-space: normal;
+  justify-content: start;
+  text-align: start;
+}
+.pdf-markup textarea {
+  width: 100%;
+  min-height: 5rem;
+}
+
+.pdf-markup fieldset {
+  margin: 8px 0 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.pdf-markup legend {
+  font-weight: 600;
+  padding: 0;
+}
+.pdf-markup .pdf-mark-list {
+  padding-block: 8px;
+  border-top: 1px solid var(--gl-border);
+}

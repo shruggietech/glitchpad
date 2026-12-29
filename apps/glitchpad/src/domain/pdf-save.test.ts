@@ -268,3 +268,33 @@ describe('PDF host authority', () => {
     ).rejects.toThrow('source_changed');
   });
 });
+
+describe('temporary image picker', () => {
+  for (const android of [true, false])
+    it(
+      'releases malformed and revoked imports on ' +
+        (android ? 'Android' : 'desktop'),
+      async () => {
+        const { pickImage } = await import('./pdf-image');
+        for (const fail of [true, false]) {
+          const call = vi.fn(async (cmd: string) => {
+            await Promise.resolve();
+            if (cmd === 'choose_pdf_imports') return [source('image', android)];
+            if (cmd === 'identify_image_source' && fail)
+              throw new Error('permission_revoked');
+            return null;
+          });
+          await expect(
+            pickImage(session(android), signal, call),
+          ).rejects.toThrow();
+          expect(call).toHaveBeenCalledWith('choose_pdf_imports', {
+            image: true,
+          });
+          expect(call).toHaveBeenCalledWith(
+            android ? 'close_android_source' : 'close_desktop_source',
+            { sourceId: 'image' },
+          );
+        }
+      },
+    );
+});

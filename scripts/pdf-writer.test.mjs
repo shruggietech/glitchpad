@@ -353,3 +353,223 @@ test('writer refuses signed, encrypted, lossy, malformed and invalid selections'
   );
   assert.equal(named.pageCount, 4);
 });
+
+const mark = {
+  id: 'gp-abc',
+  kind: 'note',
+  rect: [20, 50, 70, 96],
+  text: 'Résumé שלום',
+  color: '#ad352e',
+  size: 3,
+  opacity: 0.85,
+  points: [],
+  alt: 'unset',
+};
+const pixels = {
+  width: 2,
+  height: 1,
+  rgba: new Uint8Array([255, 0, 0, 255, 0, 0, 255, 128]),
+};
+test('author, inspect, update and delete marks without losing searchable text', async (t) => {
+  const { write, dir } = await worker(t);
+  let bytes = fixture('A');
+  const marks = [
+    mark,
+    { ...mark, kind: 'ink', points: [21, 52, 64, 93] },
+    { ...mark, kind: 'highlight', points: [20, 96, 70, 96, 20, 50, 70, 50] },
+    { ...mark, kind: 'marker', points: [24, 56, 66, 90] },
+    { ...mark, kind: 'text' },
+  ];
+  for (const [i, item] of marks.entries()) {
+    const value = { ...item, id: 'gp-test' + i };
+    const cmd = {
+      op: 'mark',
+      page: 0,
+      value,
+      ...(item.kind === 'text' ? { pixels } : {}),
+    };
+    bytes = (await write(bytes, cmd)).bytes;
+    await assert.rejects(write(bytes, cmd));
+  }
+  const inspect = async () => (await write(bytes, { op: 'inspect' })).index;
+  assert.equal((await inspect()).marks.length, 5);
+  bytes = (await write(bytes, { op: 'arrange', pages: [1, 0] })).bytes;
+  const current = (await inspect()).marks[0];
+  assert.equal(current.page, 1);
+  assert.equal(current.text, mark.text);
+  bytes = (
+    await write(bytes, {
+      op: 'mark',
+      page: 1,
+      target: current.id,
+      value: { ...current, text: 'Updated' },
+    })
+  ).bytes;
+  assert.equal((await inspect()).marks[0].text, 'Updated');
+  for (const { id } of (await inspect()).marks)
+    bytes = (await write(bytes, { op: 'mark', page: 1, target: id })).bytes;
+  await check(bytes, dir, ['A2', 'A1']);
+  await assert.rejects(
+    write(bytes, { op: 'mark', page: 1, value: { ...mark, text: ' ' } }),
+  );
+  await assert.rejects(
+    write(bytes, {
+      op: 'mark',
+      page: 1,
+      value: { ...mark, rect: [0, 0, Infinity, 4] },
+    }),
+  );
+});
+test('described image parent tree and pixels survive merge, export and alt changes', async (t) => {
+  const { write, dir } = await worker(t);
+  const image = { ...mark, kind: 'image', alt: 'described' };
+  let bytes = (
+    await write(fixture('A'), { op: 'mark', page: 0, value: image, pixels })
+  ).bytes;
+  const inspect = async () =>
+    (await write(bytes, { op: 'inspect' })).index.marks;
+  bytes = (
+    await write(bytes, {
+      op: 'insert',
+      before: 0,
+      imports: [
+        new Uint8Array(
+          serializePdfObjects(
+            [
+              '<< /Type /Catalog /Pages 2 0 R >>',
+              '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+              '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 100] >>',
+              '<< /Title (Insert) >>',
+            ],
+            1,
+            4,
+          ),
+        ),
+      ],
+    })
+  ).bytes;
+  bytes = (await write(bytes, { op: 'export', pages: [2, 1] })).bytes;
+  assert.equal((await inspect())[0].page, 1);
+  const file = join(dir, 'described.pdf');
+  await writeFile(file, bytes);
+  await run('qpdf', ['--check', file], { windowsHide: true });
+  const inspectOutput = async () =>
+    (
+      await run('qpdf', ['--json', '--json-stream-data=inline', file], {
+        windowsHide: true,
+      })
+    ).stdout;
+  const dump = await inspectOutput();
+  assert.ok(dump.includes(mark.text));
+  assert.match(dump, /\/OBJR/);
+  for (const alt of ['described', 'decorative', 'unset', 'described']) {
+    const text = alt === 'described' ? '東京' : '';
+    bytes = (
+      await write(bytes, {
+        op: 'mark',
+        page: 1,
+        target: image.id,
+        value: { ...image, alt, text },
+      })
+    ).bytes;
+    assert.equal((await inspect())[0].alt, alt);
+    await writeFile(file, bytes);
+    const json = await inspectOutput();
+    const { pages, qpdf } = JSON.parse(json);
+    const object = (ref) => qpdf[1]['obj:' + ref];
+    const stamp = object(pages[1].object)
+      .value['/Annots'].map((ref) => object(ref).value)
+      .find((dict) => dict['/NM'] === 'u:' + image.id);
+    assert.deepEqual(stamp['/Rect'], image.rect);
+    const appearance = object(stamp['/AP']['/N']).stream;
+    assert.equal(
+      Buffer.from(appearance.data, 'base64')
+        .toString()
+        .includes('/Artifact BMC'),
+      alt === 'decorative',
+    );
+    const raster = object(
+      appearance.dict['/Resources']['/XObject']['/Im'],
+    ).stream;
+    assert.equal(raster.dict['/Width'], 2);
+    assert.equal(raster.dict['/Height'], 1);
+    assert.deepEqual(
+      [...Buffer.from(raster.data, 'base64')],
+      [255, 0, 0, 0, 0, 255],
+    );
+    assert.deepEqual(
+      [...Buffer.from(object(raster.dict['/SMask']).stream.data, 'base64')],
+      [255, 128],
+    );
+    assert.equal(json.includes('/OBJR'), alt === 'described');
+    assert.ok(!json.includes(mark.text));
+  }
+  bytes = (await write(bytes, { op: 'mark', page: 1, target: image.id })).bytes;
+  assert.deepEqual(await inspect(), []);
+  await assert.rejects(
+    write(bytes, {
+      op: 'mark',
+      page: 0,
+      value: image,
+      pixels: { ...pixels, width: 99999999 },
+    }),
+  );
+});
+
+test('untagged documents gain a document root and independent editable figures', async (t) => {
+  const { write, dir } = await worker(t);
+  let bytes = new Uint8Array(createPdfFixture({ hostile: false, padding: 0 }));
+  for (const page of [0, 1]) {
+    bytes = (
+      await write(bytes, {
+        op: 'mark',
+        page,
+        value: {
+          ...mark,
+          kind: 'image',
+          alt: 'described',
+          text: 'Figure ' + page,
+        },
+        pixels,
+      })
+    ).bytes;
+  }
+  bytes = (await write(bytes, { op: 'arrange', pages: [1, 0, 2, 3] })).bytes;
+  const file = join(dir, 'roots.pdf');
+  await writeFile(file, bytes);
+  const { stdout } = await run('qpdf', ['--json', file], { windowsHide: true });
+  assert.ok(stdout.includes('/Document'));
+  const { index } = await write(bytes, { op: 'inspect' });
+  assert.deepEqual(
+    index.marks.map((m) => m.text),
+    ['Figure 1', 'Figure 0'],
+  );
+  bytes = (await write(bytes, { op: 'mark', page: 1, target: mark.id })).bytes;
+  await writeFile(file, bytes);
+  const final = (await run('qpdf', ['--json', file], { windowsHide: true }))
+    .stdout;
+  assert.ok(final.includes('Figure 1') && !final.includes('Figure 0'));
+});
+
+test('bounded document notes reject excess text and path budgets before commit', async (t) => {
+  const { write } = await worker(t);
+  const bytes = fixture('A');
+  const note = { ...mark, text: 'א'.repeat(16384) };
+  const saved = await write(bytes, { op: 'mark', page: 0, value: note });
+  assert.equal(
+    (await write(saved.bytes, { op: 'inspect' })).index.marks[0].text,
+    note.text,
+  );
+  for (const value of [
+    { ...note, text: note.text + 'x' },
+    { ...mark, kind: 'ink', points: new Array(200002).fill(50) },
+    { ...mark, kind: 'highlight', points: [20, 30] },
+    { ...mark, kind: 'image', alt: 'described', text: '' },
+  ]) {
+    await assert.rejects(write(bytes, { op: 'mark', page: 0, value }));
+  }
+  await assert.rejects(
+    write(saved.bytes, { op: 'mark', page: 1, target: note.id }),
+  );
+  assert.deepEqual(bytes, fixture('A'));
+});

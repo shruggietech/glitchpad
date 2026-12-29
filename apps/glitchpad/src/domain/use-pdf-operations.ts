@@ -89,7 +89,13 @@ export function usePdfOperations({
       if (live.current.activeId === id) status(message);
     }
     if (writing) dispatch({ type: 'destination_save_started', id, revision });
-    report(save ? 'Waiting for a verified save.' : 'Preparing pages.');
+    report(
+      save
+        ? 'Waiting for a verified save.'
+        : action.op === 'mark'
+          ? 'Verifying markup…'
+          : 'Preparing pages.',
+    );
     let committed = false;
     try {
       if (writing && session.dirty) await flush().catch(() => undefined);
@@ -118,7 +124,9 @@ export function usePdfOperations({
           ? 'PDF saved and verified.'
           : change.history.evicted
             ? 'Pages updated. Oldest undo steps were removed to stay within memory limits.'
-            : 'Pages updated.',
+            : action.op === 'mark'
+              ? 'Markup updated.'
+              : 'Pages updated.',
       );
     } catch (error) {
       if (!current()) return;

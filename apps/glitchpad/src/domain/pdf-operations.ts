@@ -68,6 +68,8 @@ export async function runPdfAction(
     );
     if (!imports.length) return null;
     command = { op: 'insert', before, imports };
+  } else if (action.op === 'mark') {
+    command = action;
   } else if ('pages' in action) {
     command = {
       op: action.op === 'arrange' ? 'arrange' : 'export',
@@ -95,7 +97,8 @@ export async function runPdfAction(
       ...inserted,
       ...ids.slice(command.before),
     ];
-  } else pages = command.pages.map((index) => ids[index]);
+  } else if (command.op === 'mark') pages = ids;
+  else pages = command.pages.map((index) => ids[index]);
   if (result.pageCount !== pages.length)
     throw new Error('serialization_failed');
   const history =

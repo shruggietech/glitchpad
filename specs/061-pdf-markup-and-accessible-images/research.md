@@ -1,0 +1,5 @@
+# Decisions • 2026-12-28
+
+The [S059 investigation](../059-pdf-tools-contracts-and-reader/research.md) found that internal editor state alone cannot demonstrate portability. Extend the pinned worker transform, using PDF annotation dictionaries with normal appearances. Rebuild the selected page's annotation references before extraction so deleted objects are unreachable. Verify the reopened result and retain the existing graph checks. Keep editable Unicode text in Contents and use a locally rendered appearance for complex shaping. Image stamps with descriptions require a Figure, a parent tree entry and an object reference. Decorative appearances use Artifact. Private UI state alone would be lost after export.
+
+Use page space instead of screen pixels. Convert viewport coordinates at the point of interaction. Keep one history of verified bytes. A separate drawing undo stack could diverge after a page edit. Use the existing temporary picker and full raster preview path to avoid granting long-lived file access or copying source metadata.

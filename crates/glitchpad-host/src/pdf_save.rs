@@ -209,13 +209,19 @@ pub(crate) async fn save_pdf(
 }
 
 #[cfg(not(mobile))]
-fn choose_desktop(app: &tauri::AppHandle) -> Result<Vec<Summary>, CoreError> {
-    let Some(files) = app
-        .dialog()
-        .file()
-        .add_filter("PDF", &["pdf"])
-        .blocking_pick_files()
-    else {
+fn choose_desktop(app: &tauri::AppHandle, image: bool) -> Result<Vec<Summary>, CoreError> {
+    let picker = app.dialog().file();
+    let Some(files) = (if image {
+        picker
+            .add_filter(
+                "Image",
+                &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],
+            )
+            .blocking_pick_file()
+            .map(|file| vec![file])
+    } else {
+        picker.add_filter("PDF", &["pdf"]).blocking_pick_files()
+    }) else {
         return Ok(Vec::new());
     };
     if files.len() > 64 {
@@ -247,15 +253,19 @@ fn choose_desktop(app: &tauri::AppHandle) -> Result<Vec<Summary>, CoreError> {
 }
 
 #[tauri::command]
-pub(crate) async fn choose_pdf_imports(app: tauri::AppHandle) -> Result<Vec<Summary>, CoreError> {
+pub(crate) async fn choose_pdf_imports(
+    app: tauri::AppHandle,
+    image: Option<bool>,
+) -> Result<Vec<Summary>, CoreError> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(not(mobile))]
         {
-            choose_desktop(&app)
+            choose_desktop(&app, image.unwrap_or(false))
         }
         #[cfg(target_os = "android")]
         {
-            app.state::<AndroidSourceHost>().choose_pdf_imports()
+            app.state::<AndroidSourceHost>()
+                .choose_pdf_imports(image.unwrap_or(false))
         }
     })
     .await

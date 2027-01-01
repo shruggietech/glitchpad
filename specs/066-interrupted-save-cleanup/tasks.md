@@ -20,4 +20,6 @@
 - [x] T007 [P] [US3] Extend provider failure and resource coverage in AndroidDeliveryInstrumentedTest.kt and the controlled fixture.
 - [x] T008 [US3] Run local gates and record verification in validation.md and CHANGELOG.md.
 
+- [x] T009 [US2] Continue startup cleanup past retained records in source/persistence/journal.rs and verify the 257th record.
+
 T002 precedes T003 and T004. T005 depends on the shared staging transition. T006 and T007 can proceed independently. T008 integrates all three stories. Record the hosted package evidence, unresolved criteria and external review on the PR after push.

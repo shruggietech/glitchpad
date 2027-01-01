@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::super::identity::observe_identity;
 
 const MAX_RECORD: u64 = 256 * 1024;
-const MAX_ENTRIES: usize = 256;
+const BATCH_SIZE: usize = 256;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -164,8 +164,15 @@ pub(super) fn recover(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
-    for entry in entries.take(MAX_ENTRIES).flatten() {
-        let _ = recover_one(&entry.path());
+    // Keep one cursor across batches. Restarting at the beginning would
+    // starve later entries behind a prefix of live or inaccessible records.
+    for (index, entry) in entries.enumerate() {
+        if index > 0 && index % BATCH_SIZE == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if let Ok(entry) = entry {
+            let _ = recover_one(&entry.path());
+        }
     }
 }
 
@@ -257,6 +264,34 @@ mod tests {
         recover(&root);
         assert!(!live.exists());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn restart_continues_past_a_full_batch_of_retained_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path();
+        let root = parent.join("private");
+        // Select the final entry in actual enumeration order, independent of
+        // whether this filesystem orders names, hashes, or insertion times.
+        let mut stages = std::collections::HashMap::new();
+        for _ in 0..=BATCH_SIZE {
+            let (path, lease) = stage(&root, parent);
+            stages.insert(lease.path.clone(), path);
+        }
+        let last = fs::read_dir(&root).unwrap().last().unwrap().unwrap().path();
+        let abandoned = stages.remove(&last).unwrap();
+        for record in stages.keys() {
+            fs::write(record, b"invalid").unwrap();
+        }
+        recover(&root);
+        assert!(
+            !abandoned.exists(),
+            "retained records blocked an abandoned save"
+        );
+        assert!(!last.exists());
+        for (record, path) in stages {
+            assert!(path.exists() && record.exists());
+        }
     }
 
     #[test]

@@ -225,6 +225,10 @@ jobs:
         run: >-
           cargo test -p glitchpad-host --lib --locked -- --test-threads=1 --show-output source::persistence:: source::tests::stale_session_and_oversized_payloads_fail_before_replacement pdf_save::tests::
 
+      - name: Qualify isolated save storage and memory pressure
+        timeout-minutes: 5
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/test-save-pressure.py
+
       - name: Generate original PDF journey fixture
         run: node scripts/check-pdf-fixtures.mjs --stage-reading-journey
       - name: Build Windows candidate package

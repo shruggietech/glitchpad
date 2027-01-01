@@ -294,6 +294,22 @@ pub(crate) async fn choose_pdf_imports(
 }
 
 #[cfg(all(test, not(mobile)))]
+pub(crate) fn pressure_pdf(size: usize) -> Vec<u8> {
+    // Pad between trailer and startxref so every object offset stays valid.
+    let form = include_bytes!("../../../fixtures/pdf/s063-form.pdf");
+    let marker = b"startxref";
+    let offset = form
+        .windows(marker.len())
+        .rposition(|window| window == marker)
+        .unwrap();
+    let mut bytes = Vec::with_capacity(size);
+    bytes.extend_from_slice(&form[..offset]);
+    bytes.resize(size - (form.len() - offset), b' ');
+    bytes.extend_from_slice(&form[offset..]);
+    bytes
+}
+
+#[cfg(all(test, not(mobile)))]
 mod tests {
     use super::*;
     use crate::source::{DesktopDelivery, DesktopSourceHost};
@@ -329,6 +345,47 @@ mod tests {
                 CoreErrorCategory::BudgetExceeded
             );
         }
+    }
+
+    #[test]
+    #[ignore = "run by scripts/test-save-pressure.py in a dedicated process"]
+    fn constrained_decode() {
+        let input = pressure_pdf(usize::try_from(MAX_SAVE_BYTES).unwrap());
+        let encoded = STANDARD.encode(&input);
+        let before = crate::performance::current_working_set_bytes().unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            // Resident load, not an address-space refusal on Darwin.
+            let held = vec![0x5au8; 64 * 1024 * 1024];
+            assert_eq!(decode_pdf(&encoded).unwrap(), input);
+            let during = crate::performance::current_working_set_bytes().unwrap();
+            assert!(std::hint::black_box(&held).iter().all(|&byte| byte == 0x5a));
+            println!(
+                "S067 retained={} rss_before={before} rss_loaded={during}",
+                held.len()
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            use std::io::{self, Write as _};
+            let synchronize = |event: &str, expected: &str| {
+                println!("S067 {event}");
+                io::stdout().flush().unwrap();
+                let mut line = String::new();
+                io::stdin().read_line(&mut line).unwrap();
+                assert_eq!(line.trim(), expected);
+            };
+            println!("S067 rss_before={before}");
+            synchronize("memory ready", "limited");
+            let result = decode_pdf(&encoded);
+            synchronize("memory refused", "released");
+            let Err(failure) = result else {
+                panic!("OS limit did not reject allocation");
+            };
+            assert_eq!(failure.category, CoreErrorCategory::ResourceLimit);
+        }
+        assert_eq!(decode_pdf(&encoded).unwrap(), input);
+        println!("S067 memory verified");
     }
 
     #[test]

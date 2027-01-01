@@ -34,6 +34,33 @@ export async function hashReleaseFile(path) {
 function required(condition, message) {
   if (!condition) throw new Error(message);
 }
+function validateSavePressure(observation, atWrite, kind) {
+  const { quota, heap_load: heap } = observation ?? {};
+  required(
+    atWrite
+      ? quota?.stage === 'write' &&
+          Number.isSafeInteger(quota.requested_bytes) &&
+          quota.requested_bytes > 0 &&
+          quota.capacity_bytes === 0
+      : quota?.stage === 'open' &&
+          Number.isSafeInteger(quota.available_bytes) &&
+          quota.available_bytes >= 0 &&
+          Number.isSafeInteger(quota.reserve_bytes) &&
+          quota.reserve_bytes > quota.available_bytes,
+    kind + ' provider quota observation missing',
+  );
+  required(
+    [
+      heap?.retained_bytes,
+      heap?.headroom_bytes,
+      heap?.pss_before,
+      heap?.pss_loaded,
+    ].every((n) => Number.isSafeInteger(n) && n > 0) &&
+      heap.retained_bytes ===
+        Math.min(16 * 1024 * 1024, Math.floor(heap.headroom_bytes / 8)),
+    kind + ' bounded heap load missing',
+  );
+}
 export function validateReleaseRow(row, expected) {
   required(
     row.schema === 1 && row.status === 'pass',
@@ -116,6 +143,7 @@ export function validateReleaseRow(row, expected) {
       'selected ICO export pixel readback missing',
     );
   if (expected.caseId === 'authoring') {
+    validateSavePressure(row.observations?.text_save, false, 'text');
     for (const kind of ['utf8', 'json_save', 'json_receiver'])
       required(
         row.readbacks.some((entry) => entry.kind === kind),
@@ -153,6 +181,13 @@ export function validateReleaseRow(row, expected) {
     const pdf = row.observations ?? {};
     validateOfficeEvidence(pdf, 'resolved_view');
     validateEditing(pdf.editing, true);
+    required(
+      pdf.editing.truncated_readback_bytes === 1024 &&
+        pdf.editing.partial_removed === true &&
+        pdf.editing.cancel_retry_verified === true,
+      'PDF partial output and retry proof missing',
+    );
+    validateSavePressure(pdf.editing, expected.api >= 26, 'PDF');
     const measured = pdf.measurements;
     required(
       typeof identity.architecture === 'string' &&

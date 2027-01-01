@@ -500,6 +500,56 @@ mod tests {
         assert_eq!(fs::read_dir(copy.parent().unwrap()).unwrap().count(), 2);
     }
 
+    // The controller provisions a disposable volume, observes free space
+    // and releases its filler only after both failure paths are checked.
+    #[test]
+    #[ignore = "run by scripts/test-save-pressure.py on a bounded filesystem"]
+    fn full_volume() {
+        use std::io::{self, Write as _};
+        let volume = std::env::var_os("GLITCHPAD_PRESSURE_VOLUME").unwrap();
+        let directory = tempfile::tempdir_in(volume).unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let journal = profile.path().join("journal");
+        let staging = Staging::open(Some(journal.clone()));
+        let root = directory.path();
+        let pdf = root.join("original.pdf");
+        let text = root.join("original.txt");
+        let form = include_bytes!("../../../../fixtures/pdf/s063-form.pdf");
+        let note = b"unchanged\r\n";
+        fs::write(&pdf, form).unwrap();
+        fs::write(&text, note).unwrap();
+        let size = 2 * 1024 * 1024;
+        let cases = [
+            (pdf, form.as_slice(), crate::pdf_save::pressure_pdf(size)),
+            (text, note.as_slice(), vec![b'x'; size]),
+        ];
+        for (path, original, payload) in &cases {
+            let copy = path.with_extension("copy");
+            for destination in [path, &copy] {
+                let error = save_as(&staging, destination, payload).unwrap_err();
+                assert_eq!(error.category, CoreErrorCategory::StorageFull, "{error:?}");
+                assert_eq!(fs::read(path).unwrap(), *original);
+                assert!(!copy.try_exists().unwrap());
+                assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+                if journal.try_exists().unwrap() {
+                    assert_eq!(fs::read_dir(&journal).unwrap().count(), 0);
+                }
+            }
+        }
+        println!("S067 storage refused");
+        io::stdout().flush().unwrap();
+        let mut message = String::new();
+        io::stdin().read_line(&mut message).unwrap();
+        assert_eq!(message.trim(), "released");
+        for (path, _, payload) in cases {
+            for destination in [&path, &path.with_extension("copy")] {
+                save_as(&staging, destination, &payload).unwrap();
+                assert_eq!(fs::read(destination).unwrap(), payload);
+            }
+        }
+        println!("S067 storage verified");
+    }
+
     #[cfg(unix)]
     #[test]
     fn kernel_file_limit_preserves_documents_and_allows_retry() {

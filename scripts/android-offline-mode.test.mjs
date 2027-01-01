@@ -20,7 +20,7 @@ state.calls.push(args);
 const save = () => fs.writeFileSync(file, JSON.stringify(state));
 const fail = () => { save(); process.exit(1); };
 if (args[0] === 'root') { if (state.rootDenied) fail(); state.uid = 0; if (state.rootClosesConnection) { console.error('adb: unable to connect for root: closed'); fail(); } }
-else if (args[0] === 'unroot') { state.uid = 2000; }
+else if (args[0] === 'unroot') { if (!state.stayRoot) state.uid = 2000; if (state.drift) state.mobile_data=0; if (state.disconnect) { console.error('adb: unable to connect for unroot: closed'); fail(); } if (state.otherError) fail(); }
 else if (args[0] === 'wait-for-device') {}
 else if (args.join(' ') === 'shell id -u') console.log(state.uid);
 else if (args.join(' ') === 'shell getprop ro.build.version.sdk') console.log(state.api ?? 24);
@@ -37,6 +37,30 @@ else if (args.slice(0,2).join(' ') === 'shell svc') {
 save();
 `;
 
+test(
+  'unroot disconnect requires reconnection, original shell identity and exact final radios',
+  { skip },
+  async () => {
+    for (const [options, ok] of [
+      [{ disconnect: true }, true],
+      [{ disconnect: true, stayRoot: true }, false],
+      [{ disconnect: true, drift: true }, false],
+      [{ otherError: true }, false],
+    ]) {
+      const f = await fixture(options);
+      try {
+        assert.equal(f.run('setup').status, 0);
+        assert.equal(f.run('restore').status, ok ? 0 : 1);
+        assert.match(
+          await readFile(f.prefix + '-commands.txt', 'utf8'),
+          /restore-unroot exit=1[\s\S]*restore-unroot-wait exit=0/,
+        );
+      } finally {
+        await f.cleanup();
+      }
+    }
+  },
+);
 async function fixture(initial = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'glitchpad-offline-'));
   const stateFile = join(dir, 'state.json');

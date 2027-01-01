@@ -98,6 +98,11 @@ function fixture(id, extra = '', defaultFont = 'Helvetica') {
       '/Type /XObject /Subtype /Form /BBox [0 0 70 20] /Resources << /Font << /F1 22 0 R >> >>',
     ),
   ];
+  if (extra.includes('/EmbeddedFiles'))
+    objects.push(
+      '<< /Type /Filespec /F (readme.txt) /EF << /F 26 0 R >> >>',
+      stream('S063 exact attachment', '/Type /EmbeddedFile'),
+    );
   return new Uint8Array(serializePdfObjects(objects, 1, 20));
 }
 async function worker(t) {
@@ -366,6 +371,22 @@ const mark = {
   points: [],
   alt: 'unset',
 };
+test('editing preserves inert attachment bytes and searchable text', async (t) => {
+  const { write, dir } = await worker(t);
+  const input = fixture(
+    'A',
+    '/Names << /EmbeddedFiles << /Names [(readme.txt) 25 0 R] >> >>',
+  );
+  const { bytes } = await write(input, { op: 'mark', page: 0, value: mark });
+  const path = join(dir, 'retained.pdf');
+  await writeFile(path, bytes);
+  const result = await run('qpdf', ['--show-attachment=readme.txt', path], {
+    windowsHide: true,
+  });
+  assert.equal(result.stdout, 'S063 exact attachment');
+  const text = await run('pdftotext', [path, '-'], { windowsHide: true });
+  assert.match(text.stdout, /A1/);
+});
 const pixels = {
   width: 2,
   height: 1,

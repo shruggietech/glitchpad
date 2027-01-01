@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "record_kind": "prepared_documentation_pass",
+  "target_version": "0.6.0",
+  "prior_version": "0.5.0",
+  "reviewed_slices": ["S059", "S060", "S061", "S062", "S063"],
+  "sections_reviewed": [
+    "1",
+    "5",
+    "20",
+    "21",
+    "22",
+    "23",
+    "24",
+    "25",
+    "26",
+    "28",
+    "29",
+    "30",
+    "31",
+    "32",
+    "33",
+    "35",
+    "36",
+    "Appendix A",
+    "Appendix B",
+    "Appendix F",
+    "Appendix K"
+  ],
+  "capability_rows_changed": ["pdf"],
+  "platform_rows_changed": ["windows", "macos", "linux", "android"],
+  "security_changes": [
+    "Bound PDF editing and verify output before saving. Preserve source authority and keep visible signatures local by explicit choice.",
+    "Refuse protected and lossy edits, form submission, attachment launch and document scripts.",
+    "Refresh zbus, associated Rust licenses, ws, minimatch and js-yaml after the advisory checks rejected the previous locks."
+  ],
+  "contributor_tool_changes": [
+    "Use qpdf and Poppler to inspect output. Stage the installed editing form with all ten native profiles.",
+    "Retain Android connection restart status and check restored identity and radios."
+  ],
+  "changelog_fragments": [
+    "changelog.d/S059.md",
+    "changelog.d/S060.md",
+    "changelog.d/S061.md",
+    "changelog.d/S062.md",
+    "changelog.d/S063.md"
+  ],
+  "prepared_utc": "2027-01-01T03:58:49.312Z",
+  "approval_state_at_preparation": "pending_owner_review",
+  "approver": null,
+  "approval_evidence": null,
+  "approval_basis": "owner_merge_and_later_publication_authorization"
+}

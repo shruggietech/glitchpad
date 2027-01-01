@@ -1309,6 +1309,10 @@ try {
   // Reopen both byte streams as independent documents with fresh source IDs.
   for (const [index, result] of outputs.entries()) {
     const saved = Buffer.from(result.encoded, 'base64');
+    await writeFile(
+      resolve(output, index ? 'merged.pdf' : 'exported.pdf'),
+      saved,
+    );
     await openCase('reopened-' + index + '.pdf', saved.length, saved);
     await page.waitForFunction(
       function (count) {
@@ -1580,6 +1584,35 @@ try {
   await page.click('button[aria-label="Close Fill, sign and mark up"]');
   await closeCase();
   corpus.push({ name: 'fill_and_sign', outcome: 'verified' });
+  const form = Buffer.from(signable());
+  await openCase('s063-form.pdf', form.length, form);
+  await page.waitForSelector('[data-pdf-ready=true]');
+  const editing = await page.evaluate(function () {
+    return window.runGlitchpadPdfEditingJourney();
+  });
+  assert.deepEqual(editing, { field: 'Ada', undo_redo: true });
+  await organize('Save As');
+  await page.waitForFunction('window.__pdfOutputs.length===5');
+  const edited = Buffer.from(
+    await page.evaluate(function () {
+      return window.__pdfOutputs[4].encoded;
+    }),
+    'base64',
+  );
+  await writeFile(resolve(output, 'edited.pdf'), edited);
+  await waitMarks(2);
+  await page.click('button[aria-label="Close Fill, sign and mark up"]');
+  await closeCase();
+  await openMarkup('edited.pdf', edited);
+  await waitMarks(2);
+  await organize('Fill form');
+  await page.waitForFunction(
+    "document.querySelector('#pdf-field-value') && document.querySelector('#pdf-field-value').value==='Ada'",
+  );
+  await organize('Back to markup');
+  await page.click('button[aria-label="Close Fill, sign and mark up"]');
+  await closeCase();
+  corpus.push({ name: 'native_editor_controls', outcome: 'verified' });
   await page.evaluate(function () {
     window.__pdfOutputs = null;
     window.__pdfImports = null;

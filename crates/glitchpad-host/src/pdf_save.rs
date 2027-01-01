@@ -151,7 +151,11 @@ fn write_desktop(
     bytes: Vec<u8>,
 ) -> Result<Option<Summary>, CoreError> {
     let host = app.state::<DesktopSourceHost>();
-    if request.replace.is_some() {
+    if let Some((id, _)) = &request.replace {
+        let probe = app.state::<crate::lifecycle_probe::LifecycleProbeState>();
+        if probe.pdf_probe_root()?.is_some() {
+            host.verify_probe_form(id, &probe)?;
+        }
         return replace(&host, request, bytes).map(Some);
     }
     active(request.request_id)?;

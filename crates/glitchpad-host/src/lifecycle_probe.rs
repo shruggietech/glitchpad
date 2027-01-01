@@ -640,6 +640,22 @@ impl LifecycleProbeState {
         }
         Ok(Some(fs::canonicalize(root).map_err(|_| workflow_error())?))
     }
+    /// The installed editor journey may replace only its own disposable form.
+    pub(crate) fn verify_pdf_edit_target(&self, path: &Path) -> Result<(), CoreError> {
+        let root = self.pdf_probe_root()?.ok_or_else(workflow_error)?;
+        let fixture = root.join("warm-delivery.pdf");
+        regular_exact(
+            &fixture,
+            include_bytes!("../../../fixtures/pdf/s063-form.pdf"),
+        )?;
+        if fs::canonicalize(path).map_err(|_| workflow_error())?
+            != fs::canonicalize(fixture).map_err(|_| workflow_error())?
+        {
+            return Err(workflow_error());
+        }
+        Ok(())
+    }
+
     /// Selects isolated recovery storage only for a fully prepared, native-owned proof request.
     pub(crate) fn document_workflow_root(&self) -> Result<Option<PathBuf>, CoreError> {
         let Some(root) = self.root.as_deref() else {

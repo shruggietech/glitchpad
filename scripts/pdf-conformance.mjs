@@ -1,3 +1,4 @@
+import { validateEditing } from './lib/pdf-edit-evidence.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,6 +134,7 @@ function validateRow(row, expected) {
       row.checks?.[key] === true,
       'actual native check missing: ' + key,
     );
+  validateEditing(row.editing, android);
   const measurements = {};
   for (const name of [
     'first_page',

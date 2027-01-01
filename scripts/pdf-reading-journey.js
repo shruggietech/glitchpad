@@ -482,3 +482,92 @@ window.runGlitchpadOfficeReadingJourney = async function (format) {
   }
   return proof;
 };
+
+// The installed probe opens a fresh, generated form before calling this function.
+// Native callers own destination choice and verify committed bytes separately.
+window.runGlitchpadPdfEditingJourney = async function () {
+  var find = function (sel) {
+    return document.querySelector(sel);
+  };
+  var wait = async function (test, label) {
+    var end = Date.now() + 15000;
+    while (Date.now() < end) {
+      var value = test();
+      if (value) return value;
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 30);
+      });
+    }
+    throw Error('PDF editing timeout: ' + label);
+  };
+  var click = async function (label) {
+    var node = await wait(function () {
+      return Array.from(
+        document.querySelectorAll('.pdf-tools button,.pdf-markup button'),
+      ).find(function (b) {
+        return !b.matches(':disabled') && b.textContent.trim() === label;
+      });
+    }, label);
+    node.click();
+  };
+  var field = async function (sel, value) {
+    var node = await wait(function () {
+      return find(sel);
+    }, sel);
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(node),
+      'value',
+    ).set.call(node, value);
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  var marks = async function (n) {
+    await wait(function () {
+      return (
+        find('[data-pdf-ready=true]') &&
+        find('.pdf-mark-list') &&
+        document.querySelectorAll('.pdf-mark-list button').length === n
+      );
+    }, 'marks ' + n);
+  };
+  (
+    await wait(function () {
+      return find('button[aria-label="More PDF tools"]');
+    }, 'tools')
+  ).click();
+  await click('Fill, sign and mark up');
+  await marks(0);
+  await click('Fill form');
+  await wait(function () {
+    return (
+      find('#pdf-field-value') &&
+      find('#pdf-field-value').value === 'Old' &&
+      find('#pdf-field').options.length === 4
+    );
+  }, 'generated form');
+  await field('#pdf-field-value', 'Ada');
+  await click('Apply field');
+  await marks(0);
+  await click('Note');
+  await field('#mark-text', 'Reviewed');
+  await click('Apply');
+  await marks(1);
+  await click('Undo');
+  await marks(0);
+  await click('Redo');
+  await marks(1);
+  await click('Signature');
+  await field('#signature-name', 'Signed');
+  await field('#signature-typed', 'Ada');
+  await click('Place signature');
+  await field('#mark-coord-1', '68');
+  await click('Apply');
+  await marks(2);
+  await click('Fill form');
+  var value = await wait(function () {
+    return find('#pdf-field-value') && find('#pdf-field-value').value;
+  }, 'field after history');
+  if (value !== 'Ada') throw Error('PDF field value lost');
+  await click('Back to markup');
+  await marks(2);
+  return { field: value, undo_redo: true };
+};

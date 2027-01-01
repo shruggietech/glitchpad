@@ -3,7 +3,7 @@ import { Footer } from '@/components/footer';
 const features = [
   [
     'Open common files',
-    'Open local text, Markdown, supported source files, images and read-only PDFs. PDF tools include search, page navigation, metadata and system printing. Read DOCX and ODT by heading, find text and inspect omitted content. Office documents are read only. Layout is approximate.',
+    'Open local text, Markdown, supported source files, images and PDFs. Organize pages, annotate, fill forms and place visible signatures on supported PDFs. Read DOCX and ODT by heading, find text and inspect omitted content. Office documents are read only. Layout is approximate.',
   ],
   [
     'Stay local-first',
@@ -22,7 +22,7 @@ export default function HomePage() {
         <div className="hero-inner">
           <div className="hero-copy">
             <p className="eyebrow">
-              Desktop + Android · v0.5.0 ODT viewing source
+              Desktop + Android · v0.6.0 PDF editing source
             </p>
             <h1>View your files.</h1>
             <p className="hero-summary">

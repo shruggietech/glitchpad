@@ -1,3 +1,7 @@
+import {
+  validateEditing,
+  verifyEditedBytes,
+} from './lib/pdf-edit-evidence.mjs';
 import { validateOfficeEvidence } from './lib/office-native-evidence.mjs';
 import { androidPdfConformanceRecord } from './lib/pdf-native-record.mjs';
 import { createHash } from 'node:crypto';
@@ -148,6 +152,7 @@ export function validateReleaseRow(row, expected) {
   if (expected.caseId === 'pdf') {
     const pdf = row.observations ?? {};
     validateOfficeEvidence(pdf, 'resolved_view');
+    validateEditing(pdf.editing, true);
     const measured = pdf.measurements;
     required(
       typeof identity.architecture === 'string' &&
@@ -372,6 +377,11 @@ export async function validateReleaseCapture({ directory, caseId, expected }) {
     );
   }
   if (caseId === 'pdf') {
+    verifyEditedBytes(
+      row.observations.editing,
+      true,
+      await readFile(join(directory, 's063-edited.pdf')),
+    );
     for (const [format, file] of [
       ['docx', 's054-docx.png'],
       ['odt', 's057-odt.png'],

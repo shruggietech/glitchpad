@@ -230,6 +230,21 @@
         window.removeEventListener('glitchpad-pdf-disposed', observeDisposal);
         proof.disposal = disposals[disposals.length - 1];
         proof.warm_delivery = true;
+        proof.editing = await window.runGlitchpadPdfEditingJourney();
+        const save = await wait(function () {
+          return Array.from(
+            document.querySelectorAll('.pdf-markup button'),
+          ).find(function (b) {
+            return !b.disabled && b.textContent.trim() === 'Save';
+          });
+        }, 'editable fixture save');
+        save.click();
+        await wait(function () {
+          return document.body.innerText.includes('PDF saved and verified.');
+        }, 'atomic PDF save');
+        document
+          .querySelector('button[aria-label="Close Fill, sign and mark up"]')
+          .click();
         await window.__TAURI_INTERNALS__.invoke(
           'request_desktop_pdf_probe_switch',
           { format: 'docx' },

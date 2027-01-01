@@ -19,8 +19,8 @@ tauri-build.workspace = true
 base64.workspace = true
 hex.workspace = true
 sha2.workspace = true
-glitchpad-core = { path = "../glitchpad-core", version = "=0.5.0" }
-glitchpad-android-source = { path = "../glitchpad-android-source", version = "=0.5.0" }
+glitchpad-core = { path = "../glitchpad-core", version = "=0.6.0" }
+glitchpad-android-source = { path = "../glitchpad-android-source", version = "=0.6.0" }
 atomic-write-file.workspace = true
 serde.workspace = true
 serde_json.workspace = true

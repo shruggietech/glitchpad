@@ -1,14 +1,14 @@
-# Glitchpad Technical Specification v0.5.0
+# Glitchpad Technical Specification v0.6.0
 
 | Field | Value |
 | --- | --- |
 | Status | Normative ODT stable-activation release definition |
-| Specification version | 0.5.0 |
-| Product version | 0.5.0 |
+| Specification version | 0.6.0 |
+| Product version | 0.6.0 |
 | Release class | Installable community release |
 | Audience | Maintainers, contributors, reviewers, release operators, and implementation agents |
 | Issued | 2026-08-30 |
-| Updated | 2026-12-26 |
+| Updated | 2026-12-31 |
 | Repository | `github.com/ShruggieTech/glitchpad` |
 | License | Apache License 2.0 (`Apache-2.0`) |
 
@@ -55,7 +55,7 @@
 
 ## 1. Document Control and Authority
 
-This document is the architecture, behavior, platform, security, development, and delivery contract for Glitchpad v0.5.0 ODT semantic viewing and stable activation. Its version MUST equal the product version. This source defines release behavior; actual publication and accepted package identities remain independently evidenced in the release receipt.
+This document is the architecture, behavior, platform, security, development, and delivery contract for Glitchpad v0.6.0 PDF editing and advanced tools. Its version MUST equal the product version. This source defines release behavior. Actual publication and accepted package identities remain independently evidenced in the release receipt.
 
 The root Rust workspace version is the canonical product-version authority. packaging/release/package-contract.json independently declares the target release version, tag and payload inventory. Tauri configuration, npm metadata, Android version name, this document, changelog, release tag, artifact filenames, SBOM metadata and provenance MUST agree. Automated consistency checks MUST reject mismatches.
 
@@ -90,6 +90,7 @@ flowchart TB
 | 0.3.1 | 2026-11-10 | 0.3.1 | Dependency and runtime maintenance, preserved native contracts, bounded test readiness, and fresh accepted-byte publication following PRs #265 and #267 |
 | 0.4.0 | 2026-12-26 | 0.4.0 | S053 semantic Word reading and S054 conformance, native acquisition and release preparation. |
 | 0.5.0 | 2026-12-26 | 0.5.0 | S056 OpenDocument Text reader and S057 qualification, file registration and candidate preparation. |
+| 0.6.0 | 2026-12-31 | 0.6.0 | S059 reader tools, S060 editing and pages, S061 markup and images, S062 forms and signatures, S063 qualification and candidate preparation. |
 
 Changes to normative released behavior require a product release and a matching specification version. Typographical corrections that do not alter meaning may be applied to the current version with a dated revision-history note and reviewed pull request.
 
@@ -97,7 +98,7 @@ Changes to normative released behavior require a product release and a matching 
 
 Glitchpad is a zero-cost, local-first application for opening, reading, inspecting, and selectively editing files. The document owns the viewport. The application supplies only the compact controls needed to interact with the active file and avoids turning file viewing into project, workspace, account, or service management.
 
-The primary jobs are reading rendered Markdown, viewing and editing Mermaid diagrams, editing Markdown and plain text in place, viewing syntax-highlighted source without IDE behavior, opening several related files in compact tabs, checking file and embedded metadata without leaving the application, and viewing images, PDFs, DOCX documents, and ODT documents as their capability gates mature.
+The primary jobs are reading rendered Markdown, viewing and editing Mermaid diagrams, editing Markdown and plain text in place, viewing syntax-highlighted source without IDE behavior, opening several related files in compact tabs, checking file and embedded metadata without leaving the application, editing supported PDFs, and viewing images, DOCX documents, and ODT documents as their capability gates mature.
 
 Public descriptions MUST follow the released capability matrix. “Everything viewer” is a product direction, not permission to claim unsupported formats.
 
@@ -121,7 +122,7 @@ Public descriptions MUST follow the released capability matrix. “Everything vi
 - Language servers, compilation, debugging, terminals, refactoring, package management, or IDE extension systems.
 - Browser extensions, browser-hosted file uploads, cloud conversion, accounts, synchronization, collaboration, or telemetry-dependent operation.
 - A public plugin marketplace or third-party native-code loading surface.
-- Rich document authoring, PDF editing, office-format editing, format conversion, or layout-publishing tools.
+- Rich document authoring, general PDF layout authoring, office-format editing, format conversion, or layout-publishing tools.
 - Automatic loading of remote images, fonts, scripts, styles, documents, or office references.
 - Electron or a bundled Chromium runtime.
 
@@ -158,9 +159,9 @@ Notes and rationale are non-normative. Tables labeled as matrices are normative 
 
 ## 5. Scope and Capability Status
 
-v0.5.0 adds read-only OpenDocument Text viewing alongside DOCX, PDF, images and text. S056 defines the reader. S057 qualifies the supported subset (#95) and prepares native activation (#96) under #13. Public support depends on release verification and publication.
+The v0.6.0 candidate extends PDF reading with page organization, annotations, described images, ordinary forms and visible signatures. S059 through S062 define the supported subset. S063 qualifies it under #236 and prepares #237 under #227. Public availability requires publication.
 
-| Format family | Examples | v0.5.0 status | First release | Capabilities | Fidelity boundary |
+| Format family | Examples | v0.6.0 status | First release | Capabilities | Fidelity boundary |
 | --- | --- | --- | --- | --- | --- |
 | Markdown | `.md`, `.markdown` | Stable | v0.1.0 | View, edit, save, search, navigate, inspect, print | CommonMark, GFM, footnotes, independently bounded fenced Mermaid blocks |
 | Mermaid diagrams | `.mmd`, `.mermaid` | Stable | v0.1.0 | View, edit, save, search, zoom, pan, inspect | Local strict rendering; no active links, callbacks, source rewriting, or generated-output export |
@@ -168,9 +169,9 @@ v0.5.0 adds read-only OpenDocument Text viewing alongside DOCX, PDF, images and 
 | Raster images | PNG, JPEG, GIF, WebP, BMP, TIFF | Stable | v0.2.0 | View, zoom, pan, frame navigation, inspect | Bounded decode and metadata; no editing |
 | Vector images | SVG | Stable | v0.2.0 | View, zoom, inspect | Script-free, remote-resource-free rendering |
 | Icon containers | ICO | Stable | v0.2.0 | View, inspect entries, export selected entry | Every embedded entry listed independently |
-| PDF | `.pdf` | Stable | v0.3.0 | View, search, outline navigation, zoom, rotate, print, inspect | Viewing only; no JavaScript, forms submission, or editing |
+| PDF | `.pdf` | Stable reading, editing release target | v0.3.0 | Read, print, organize, annotate, fill, sign visually, inspect and export attachments | Supported PDF 1.x edits from v0.6.0. No certificate signing, submission or scripts |
 | Office Open XML | `.docx` | Stable | v0.4.0 | View, heading navigation, search, inspect | Semantic readability, not page-perfect layout |
-| OpenDocument Text | `.odt` | Stable release target | v0.5.0 | View, heading navigation, search, inspect | Semantic readability, not office-suite fidelity |
+| OpenDocument Text | `.odt` | Stable | v0.5.0 | View, heading navigation, search, inspect | Semantic readability, not office-suite fidelity |
 | Other binary | Executables, archives, unknown containers | Unsupported | None | Inspect basic host and detection facts | No hex editor or archive browser |
 
 File dialogs, Android intent filters, desktop file associations, website copy, README claims, and release notes MUST be generated from or checked against the released matrix. Planned rows MUST NOT appear as supported associations.
@@ -213,7 +214,7 @@ If a premise becomes false, implementation MUST stop at the affected gate and op
 - **TS-FR-012**: Markdown MUST render locally, sanitize generated output, disable raw HTML, and prevent remote resource loading.
 - **TS-FR-013**: Text/source editing MUST provide line numbers, undo/redo, find and replace, go-to-line, wrapping, indentation, encoding/newline visibility, and lazy syntax highlighting without IDE services.
 - **TS-FR-014**: Image viewing MUST support bounded zoom and pan; animated formats MUST expose pause and frame state; ICO MUST expose every embedded image entry.
-- **TS-FR-015**: PDF viewing MUST provide virtualized pages, text search, thumbnails, document outline navigation, page labels, zoom, rotation, internal links, printing, and metadata without executing PDF JavaScript.
+- **TS-FR-015**: PDF viewing MUST provide virtualized pages, text search, thumbnails, document outline navigation, page labels, zoom, rotation, internal links, printing, and metadata without executing PDF JavaScript. Supported edits MUST preserve unaffected content, relationships and form values or refuse the operation before writing. Section 20 defines the editing boundary.
 - **TS-FR-016**: DOCX and ODT viewing MUST report unsupported constructs and MUST NOT execute macros, formulas, scripts, or external references.
 - **TS-FR-017**: External links MUST open through the operating system only after scheme validation and explicit user action.
 - **TS-FR-018**: The application MUST remain functional without network access and MUST issue no implicit document-content request.
@@ -270,7 +271,7 @@ Kotlin is limited to the Tauri Android mobile-plugin boundary for intents, `Cont
 | EXIF | `kamadak-exif` | Parsed in Rust; GPS marked sensitive |
 | ICO | `ico` | Enumerate and preview every entry |
 | SVG | `resvg` and `usvg` | Rasterized or safe tree output; no DOM insertion or external resources |
-| PDF | PDF.js display layer and worker | Custom compact UI; no PDF JavaScript, submission, editing, or attachment launch |
+| PDF | PDF.js display layer and worker with a bounded writer | Compact contextual controls. No PDF JavaScript, submission or attachment launch |
 | DOCX | Mammoth plus shared sanitizer | Semantic HTML only |
 | ODT | Rust `zip`, `quick-xml`, and an internal semantic document tree | OASIS 1.4 package subset; no macro, formula, or external execution |
 | Serialization | Serde and JSON schema-versioned messages | No database in the core product |
@@ -500,11 +501,19 @@ Malformed, unsupported, external-reference, cyclic/missing-reference, resource/d
 
 S049 introduced the bundled PDF viewer under the existing source/session contracts. S050 reconciles #81 conformance and #82 stable activation into the v0.3.0 target, including desktop PDF associations and exact Android application/pdf VIEW/SEND delivery. The [PDF operations guide](https://github.com/ShruggieTech/glitchpad/blob/main/docs/operations/pdf-candidate.md), [S050 criterion map](https://github.com/ShruggieTech/glitchpad/blob/main/specs/050-pdf-stable-activation/contracts/issue-acceptance.md) and [release preparation receipt](https://github.com/ShruggieTech/glitchpad/blob/main/docs/releases/v0.3.0-receipt.md) retain behavior, evidence classes and publication-only open criteria. Source activation does not establish publication.
 
-PDF support activates in v0.3.0 and uses the PDF.js display layer in a dedicated worker. Glitchpad supplies its own compact shell rather than embedding the generic PDF.js viewer.
+PDF support began in v0.3.0 and uses the PDF.js display layer in a dedicated worker. Glitchpad supplies its own compact shell rather than embedding the generic PDF.js viewer.
 
 The renderer provides virtualized page canvases, text selection, search, thumbnails, document outline and table-of-contents navigation, page labels, direct page navigation, zoom, rotation, internal links, metadata, and printing. Only visible and adjacent pages remain rendered; suspended tabs release canvases and retain compact navigation state.
 
-PDF JavaScript, form submission, embedded-file launch, multimedia, remote resource access, automatic external-link opening, annotations editing, signatures, redaction, and document modification are disabled. Encrypted documents may request a password for in-memory use; passwords are never persisted or logged. Unsupported encryption produces a stable error.
+Open **More PDF tools** to change scrolling direction, choose single, continuous or facing pages, use a separate cover, or enter fullscreen presentation. Leaving presentation restores the earlier view. Document details shows outlines, properties and attachments. Export an individual supported attachment to a separate destination. Limits are 128 files, 256 tree nodes and 16 MiB each for encoded and decoded attachment data. Export never launches the attachment.
+
+**Organize pages** supports moving or removing selected pages, inserting PDFs and exporting a selection without changing the original. **Fill, sign and mark up** adds text, highlights, drawings and anchored notes. Insert local PNG, JPEG, WebP, BMP or TIFF images with a description, mark them decorative or leave the description unset. Edit Glitchpad marks after reopening. Existing foreign annotations remain read only. Highlight selections cover one page. Text appearances use pixels with separate Unicode contents. Third-party annotation editing varies.
+
+Fill ordinary AcroForm text fields, checkboxes, radio groups and single choices. Dynamic forms, calculations, password fields and incompatible appearances are outside this subset. Type, draw or import a visible signature. A signature stamp makes no certificate or identity claim. Saving to the local library is optional. Reuse, rename, replace or delete saved entries independently of placed copies. The app-private library has no separate password. It holds up to 32 entries with 8 MiB total encoded artwork and a 1024 × 512 pixel limit per entry. Android excludes the library from backup and transfer.
+
+Editing supports a subset of PDF 1.x. Combined source bytes and staged output are each limited to 16 MiB on desktop and 8 MiB on Android. Unsupported structures, lossy relationships, protected documents and existing digital signatures can prevent edits. Save reopens staged output for verification. Desktop replacement requires a current writable source and atomic replacement. Use Save As for read-only sources. Android always creates a new document through its provider. Undo and redo apply to document edits. Recovery offers the last committed snapshot without previous undo history or automatic overwrite authority. Changes before the first snapshot may be lost.
+
+PDF JavaScript, form submission, embedded-file launch, multimedia, remote access, automatic external-link opening and redaction are disabled. Reading encrypted PDFs can require an in-memory password. Glitchpad never stores or logs it. Encrypted PDFs cannot be edited.
 
 The renderer accepts files through 512 MiB desktop and 256 MiB Android, at most 10,000 pages, and at most 200 MiB of active rendered surfaces desktop or 96 MiB Android. Ranged reads are used when the source supports seek. First content is the first requested page, not complete document parsing.
 
@@ -560,9 +569,9 @@ The initial language is US English. All user-visible strings, dates, units, plur
 
 ## 24. Platform Strategy
 
-All four target families are Tier 1 targets for v0.5.0. Support for an actual release requires its identified artifact, native build host, shared suite, adapter tests, installation/core-flow evidence, version/licensing evidence and declared baseline. A source build or historical package does not establish current runtime qualification.
+All four target families are Tier 1 targets for v0.6.0. Support for an actual release requires its identified artifact, native build host, shared suite, adapter tests, installation/core-flow evidence, version/licensing evidence and declared baseline. A source build or historical package does not establish current runtime qualification.
 
-| Platform | Runtime baseline | Architectures | v0.5.0 artifact forms | Native WebView |
+| Platform | Runtime baseline | Architectures | v0.6.0 artifact forms | Native WebView |
 | --- | --- | --- | --- | --- |
 | Windows | Windows 11 | x86_64 | NSIS installer, portable ZIP | WebView2 Evergreen |
 | macOS | macOS 13+ | arm64 and x86_64 universal | Ad-hoc-signed application in a non-notarized DMG | WKWebView |
@@ -606,6 +615,7 @@ Whole-file buffering is permitted only inside the format limits below and only w
 | Raster image | ≤ 100 megapixels and decoded budget | Preview thumbnail when available | > 200 megapixels or decoded hard budget |
 | PDF desktop | ≤ 512 MiB, 10,000 pages | Reduced cache and thumbnails disabled | Above source/page hard limit |
 | PDF Android | ≤ 256 MiB, 10,000 pages | Reduced cache and thumbnails disabled | Above source/page hard limit |
+| PDF editing | 16 MiB desktop, 8 MiB Android for combined input and separately for output | Reading limits remain independent | Refuse oversized edits |
 | DOCX/ODT | ≤ 128 MiB compressed and expansion limits | Images omitted after decoded-image budget | Any archive hard limit |
 
 Work is chunked around the UI event loop. Main-thread tasks SHOULD remain below 16 ms and MUST NOT repeatedly exceed 50 ms during interaction. Syntax, Markdown, Mermaid, PDF, image, checksum, and office work is cancellable. Mermaid allows one current request per owner and two active render contexts application-wide. Switching tabs prioritizes active content and suspends background rendering.
@@ -614,7 +624,7 @@ Performance tests use small, medium, boundary, and hostile fixtures with stable 
 
 ## 27. Configuration, Persistence, and Diagnostics
 
-The v0.5.0 preference schema contains theme, editor font family and size, wrapping, tab width, Markdown default mode and explicit language overrides. Current values, validation, scope and completion are exposed. Numeric drafts validate before commit, font fallback is explicit, default changes preserve current unsaved Markdown, and reset applies only its declared scope. Account, synchronization, workspace, telemetry, remote-resource, plugin and recent-file settings remain absent.
+The v0.6.0 preference schema contains theme, editor font family and size, wrapping, tab width, Markdown default mode and explicit language overrides. Current values, validation, scope and completion are exposed. Numeric drafts validate before commit, font fallback is explicit, default changes preserve current unsaved Markdown, and reset applies only its declared scope. Account, synchronization, workspace, telemetry, remote-resource, plugin and recent-file settings remain absent.
 
 Preferences are schema-versioned JSON in the platform application-config directory. Writes are atomic. A migration is deterministic and covered by fixtures; an unreadable future schema is preserved and reported instead of overwritten.
 
@@ -766,7 +776,7 @@ Windows publishes an unsigned x86_64 NSIS current-user installer and portable ZI
 
 Desktop packages register only stable editable/viewable formats from the release matrix. Android intent filters follow the same rule. Uninstall removes application binaries and registered associations while preserving user-created documents; platform conventions decide whether preferences and recovery data remain, and the uninstaller must disclose any removal option.
 
-v0.5.0 has no in-app updater. Direct-distribution users obtain community releases through the project release channel. A future updater requires a separately approved specification and corresponding integrity, rollback, offline and recovery evidence.
+v0.6.0 has no in-app updater. Direct-distribution users obtain community releases through the project release channel. A future updater requires a separately approved specification and corresponding integrity, rollback, offline and recovery evidence.
 
 No artifact is release-eligible without its declared trust state, checksum, SBOM, provenance, license notices, source revision, version and applicable runtime evidence. Windows remains unsigned, macOS ad-hoc signed/non-notarized, Linux repository-attested and Android stable-project-key signed. Staged signing eligibility remains unpublished. Existing physical-device/manual-screen-reader/reference-hardware owner waivers remain in force; unrun manual macOS/Linux GUI and VoiceOver rows remain literal, with #66 and #239 separately tracked. Original incident bytes/APK hash/trace are unavailable, so exact original incident replay is not claimed.
 
@@ -844,6 +854,7 @@ The architecture of record changes only during a release documentation pass. Fea
 | v0.3.0 | PDF rendering, search, thumbnails, outline navigation, page controls, print, and metadata | PDF.js worker, security, large-file, accessibility, and four-platform tests pass |
 | v0.4.0 | DOCX semantic viewing, heading navigation, search, images, tables, notes, metadata, unsupported-feature report | Licensed corpus meets semantic-readability acceptance and archive limits pass |
 | v0.5.0 | ODT semantic viewing against OpenDocument 1.4 package subset | Standards corpus, archive/XML fuzzing, semantic acceptance, and four-platform tests pass |
+| v0.6.0 | PDF editing, inspection and presentation | Combined interoperability, recovery, installed editor evidence and release documentation agree |
 
 Version targets may consolidate when all included exit conditions pass. Dependency order and support-matrix evidence cannot be waived to meet a version date. Every renderer remains absent from associations and public support claims until its activation release.
 

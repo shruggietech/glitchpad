@@ -616,7 +616,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install --yes qpdf
+      - run: sudo apt-get update && sudo apt-get install --yes qpdf poppler-utils
       - run: node scripts/check-pdf-fixtures.mjs --stage-reading-journey
       - run: node scripts/prepare-pdf-assets.mjs
       - run: node scripts/generate-docx-corpus.mjs
@@ -637,6 +637,8 @@ jobs:
           unzip -q /tmp/glitchpad-browser-compat/chrome-linux.zip -d /tmp/glitchpad-browser-compat/chromium/linux-576753
           npm install --prefix /tmp/glitchpad-browser-compat/client --ignore-scripts --no-audit --no-fund puppeteer-core@1.7.0
       - run: node scripts/check-pdf-runtime.mjs --legacy --odt-fixtures /tmp/odt-reader
+      - run: node scripts/check-pdf-outputs.mjs artifacts/pdf-runtime/current
+      - run: node scripts/check-pdf-outputs.mjs artifacts/pdf-runtime/chrome69
       - uses: actions/upload-artifact@v7
         if: always()
         with:

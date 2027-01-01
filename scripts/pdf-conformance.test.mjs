@@ -35,6 +35,17 @@ function record(profile, attempt = 1) {
     status: 'pass',
     source_commit: source,
     fixture_sha256: fixture,
+    editing: {
+      input_sha256: editInput,
+      output_sha256: 'f'.repeat(64),
+      output_bytes: 5700,
+      field: 'Ada',
+      undo_redo: true,
+      method: profile.startsWith('android')
+        ? 'provider_copy'
+        : 'atomic_replace',
+      original_preserved: profile.startsWith('android'),
+    },
     artifact_sha256: artifact,
     installed_sha256: 'e'.repeat(64),
     manifest_sha256: manifest,
@@ -132,6 +143,22 @@ function record(profile, attempt = 1) {
     },
   };
 }
+import { editInput } from './lib/pdf-edit-evidence.mjs';
+test('reading-only, stale and unverified editor observations cannot qualify an installed package', () => {
+  for (const bad of [
+    undefined,
+    { field: 'Old' },
+    { output_sha256: editInput },
+    { input_sha256: fixture },
+    { method: 'provider_copy' },
+    { undo_redo: false },
+    { output_bytes: 0 },
+  ]) {
+    const rows = all();
+    rows[0].editing = bad && { ...rows[0].editing, ...bad };
+    assert.throws(() => validatePdfConformance(rows, expected), /edit/i);
+  }
+});
 const all = () => PDF_RELEASE_PROFILES.map((p) => record(p));
 test('release PDF matrix requires all ten actual native profiles and keeps raw measurements', () => {
   const result = validatePdfConformance(all(), expected);

@@ -4809,7 +4809,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-Component: zbus-6.9.0
+Component: zbus-6.12.0
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 
@@ -4838,7 +4838,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-Component: zbus_macros-6.9.0
+Component: zbus_macros-6.12.0
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 
@@ -4867,7 +4867,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-Component: zbus_utils-6.2.0
+Component: zbus_utils-6.3.0
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 
@@ -4925,7 +4925,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-Component: zocket-0.2.2
+Component: zocket-0.3.0
 
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
 
@@ -4954,7 +4954,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-Component: zruntime-0.2.5
+Component: zruntime-0.3.1
 
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
 
@@ -4982,9 +4982,10 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 

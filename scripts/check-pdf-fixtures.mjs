@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { signable } from './lib/pdf-signing-fixture.mjs';
 import { readFile, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolve, join } from 'node:path';
@@ -8,6 +9,10 @@ export async function verifyPdfFixtureManifests(
   root = fileURLToPath(new URL('../', import.meta.url)),
 ) {
   const directory = join(root, 'fixtures/pdf');
+  assert.deepEqual(
+    await readFile(join(directory, 's063-form.pdf')),
+    Buffer.from(signable()),
+  );
   const original = JSON.parse(
     await readFile(join(directory, 'pdf-fixtures.json'), 'utf8'),
   );

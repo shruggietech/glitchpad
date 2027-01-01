@@ -50,6 +50,10 @@ const wordSha = sha(
 const odtSha = sha(
   await readFile(new URL('../fixtures/odt/native/reader.odt', import.meta.url)),
 );
+import { editInput } from './lib/pdf-edit-evidence.mjs';
+const editedPdf = Buffer.from(
+  '%PDF-1.7\n/V (Ada) /AP\n/Contents (Reviewed) /GPKind (note)\n/Contents (Signed) /GPKind (signature)\n%%EOF\n',
+);
 const printedPdf = Buffer.from(
   '%PDF-1.7\n' + 'fixture '.repeat(30) + '\n%%EOF\n',
 );
@@ -141,6 +145,15 @@ function row(caseId) {
         process_bytes: [1000, 1500],
       },
       fixture_sha256: pdfFixtureSha,
+      editing: {
+        method: 'provider_copy',
+        original_preserved: true,
+        field: 'Ada',
+        undo_redo: true,
+        input_sha256: editInput,
+        output_sha256: sha(editedPdf),
+        output_bytes: editedPdf.length,
+      },
       cold_resolved_view: true,
       warm_resolved_send: true,
       facts: {
@@ -336,6 +349,7 @@ async function fixture(mode = 'full') {
         sha256: sha(png),
       };
       if (caseId === 'pdf') {
+        await writeFile(join(path, 's063-edited.pdf'), editedPdf);
         receipt.observations.docx.screenshot_sha256 = sha(png);
         await writeFile(join(path, 's054-docx.png'), png);
         receipt.observations.odt.screenshot_sha256 = sha(png);
@@ -528,6 +542,7 @@ test('PDF release rows reject false worker, fixture, input, cache, print and dis
   validateReleaseRow(row('pdf'), { ...expected, caseId: 'pdf' });
   for (const mutate of [
     (p) => (p.facts.worker = 'false'),
+    (p) => (p.editing.original_preserved = false),
     (p) => (p.fixture_sha256 = 'c'.repeat(64)),
     (p) => (p.docx.heading_focus = false),
     (p) => (p.docx.fixture_sha256 = 'a'.repeat(64)),

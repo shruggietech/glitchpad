@@ -132,7 +132,7 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
     if (!directory.exists() && !directory.mkdirs()) {
       throw new IllegalStateException("fixture_directory_create_failed");
     }
-    for (String name : new String[] {"s049-compatibility.pdf", "s049-small.pdf", "s049-malformed.pdf", "word-2013.docx", "reader.odt"}) {
+    for (String name : new String[] {"s063-form.pdf", "s049-compatibility.pdf", "s049-small.pdf", "s049-malformed.pdf", "word-2013.docx", "reader.odt"}) {
       try { FixtureCanonicalFiles.initialize(new File(directory, name), () -> getContext().getAssets().open(name), false); }
       catch (IOException error) { throw new IllegalStateException("document_fixture_copy_failed", error); }
     }

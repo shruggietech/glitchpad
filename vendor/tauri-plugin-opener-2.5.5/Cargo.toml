@@ -95,7 +95,7 @@ features = ["build"]
 version = "2"
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies.zbus]
-version = "=6.9.0"
+version = "=6.12.0"
 default-features = false
 features = ["tokio", "proxy", "service"]
 

@@ -1,3 +1,4 @@
+import { verifyEditedBytes } from './pdf-edit-evidence.mjs';
 import assert from 'node:assert/strict';
 import { validateOfficeEvidence } from './office-native-evidence.mjs';
 import { readFile } from 'node:fs/promises';
@@ -131,6 +132,11 @@ export async function collectPdfReleaseEvidence({
         await readFile(join(dirname(path), 'result.json'), 'utf8'),
       );
       validateOfficeEvidence(result.journey, 'running_instance');
+      verifyEditedBytes(
+        result.journey.editing,
+        false,
+        await readFile(join(dirname(path), 's063-edited.pdf')),
+      );
       const observed = nativePdfConformanceRecord(result, profile);
       assert.deepEqual(
         record,

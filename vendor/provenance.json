@@ -17,7 +17,7 @@
       "modified_files": [
         {
           "path": "Cargo.toml",
-          "sha256": "2496ea9e1c9032067a11d7f4568a62e50f2e1a12cdd785c617915b7fef704def"
+          "sha256": "efddaf5e9a16a6edd1960ae08779b56901648ffd2764d5afdb70c41c5c06c32b"
         },
         {
           "path": "src/reveal_item_in_dir.rs",
@@ -47,7 +47,7 @@
       "modified_files": [
         {
           "path": "Cargo.toml",
-          "sha256": "6dc16ff588c0b6af526a84d3c63319cd0a1c0acadfa3443610c8349d999030ca"
+          "sha256": "81dbb3ce62d1df8dbab76f095a11b3ef5b0fa177ee4b1fd857e15df96f36aeb5"
         },
         {
           "path": "src/platform_impl/linux.rs",
@@ -192,6 +192,14 @@
     {
       "date": "2026-12-28",
       "reason": "S059 updates both Linux plugin pins to zbus 6.9.0 for RUSTSEC-2026-0724. No plugin code changes.",
+      "files": [
+        "tauri-plugin-opener-2.5.5/Cargo.toml",
+        "tauri-plugin-single-instance-2.4.5/Cargo.toml"
+      ]
+    },
+    {
+      "date": "2026-12-31",
+      "reason": "S063 updates both Linux plugin pins to zbus 6.12.0 for RUSTSEC-2026-0740 and RUSTSEC-2026-0752. Plugin code unchanged.",
       "files": [
         "tauri-plugin-opener-2.5.5/Cargo.toml",
         "tauri-plugin-single-instance-2.4.5/Cargo.toml"

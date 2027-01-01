@@ -76,12 +76,14 @@ export function AboutPanel({
           </p>
           <p>
             Open PDFs with Open file, a desktop file association, or Android
-            Open/Share. PDF controls provide pages and fit; More PDF tools
-            contains search, outline, thumbnails, links, file information and
-            Print. PDFs remain read only. Read DOCX and ODT by heading, find
-            text, follow notes and inspect omitted content. Both formats are
-            read only. Layout may differ from the original. Formulas and macros
-            do not run.
+            Open/Share. Use More PDF tools to search, print, change the layout,
+            present, inspect attachments or organize pages. On supported PDFs,
+            fill fields, annotate, describe images or add a visible signature.
+            Signatures are artwork without identity verification. Save to the
+            local library only if you want to reuse one. Android saves a new
+            copy. Read DOCX and ODT by heading, find text, follow notes and
+            inspect omitted content. Both formats are read only. Layout may
+            differ from the original. Formulas and macros do not run.
           </p>
         </>
       )}

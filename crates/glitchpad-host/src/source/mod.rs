@@ -286,6 +286,15 @@ impl DesktopSourceHost {
         })
     }
 
+    #[cfg(not(mobile))]
+    pub(crate) fn verify_probe_form(
+        &self,
+        id: &SourceId,
+        probe: &crate::lifecycle_probe::LifecycleProbeState,
+    ) -> Result<(), CoreError> {
+        probe.verify_pdf_edit_target(&self.record_mut(id)?.path)
+    }
+
     pub(crate) fn contains_source(&self, source_id: &SourceId) -> Result<bool, CoreError> {
         Ok(self.lock_state()?.sources.contains_key(source_id))
     }

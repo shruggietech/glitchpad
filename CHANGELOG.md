@@ -4,6 +4,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - Unreleased
+
 - S059 adds horizontal PDF reading, facing pages, fullscreen presentation and document details with individual attachment export.
 
 - S060 adds a PDF page organizer with range selection, drag and keyboard movement, removal, multi-file insertion, selection export, undo, redo, verified saves and private recovery.
@@ -11,6 +13,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 - S061 adds editable PDF text, highlights, drawings, anchored notes and local images with editable alternative text, decorative or unset status.
 
 - S062 adds visible PDF signatures, an optional on-device signature library and ordinary fillable form controls.
+
+- S063 adds installed editing and independent PDF output checks to candidate qualification. It also updates the Linux D-Bus client and JavaScript tooling dependencies to pass advisory checks.
 
 ### Decisions
 
@@ -24,7 +28,9 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 2026-12-28. S062 writes visible signature stamps separately from certificate signing. The bounded, opt-in local library is excluded from Android backup and transfer. The isolated writer updates supported AcroForm values and appearances before verification. The browser journey now includes fill and sign. Full platform evidence and release activation remain with #236 and #237.
 
-## [0.5.0] - Unreleased
+2026-12-31. S063 binds the ten native profiles to the generated editing fixture and saved PDF bytes. Package workflows stage v0.6.0 under the existing trust policy. The emulator controller retains a closed unroot reply and requires reconnection plus exact identity and radio readback. Publication stays separate.
+
+## [0.5.0] - 2026-12-28
 
 S056 adds read-only OpenDocument Text (ODT) viewing with search, headings, tables, images, notes, document properties and omission reports. S057 adds desktop file associations and Android document delivery for the supported OASIS subset.
 

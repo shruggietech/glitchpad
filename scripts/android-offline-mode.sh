@@ -92,10 +92,15 @@ restore_offline() {
   run_adb restore-data shell svc data "$([[ "$data" == 1 ]] && echo enable || echo disable)" || failed=1
   await_settings restored "$airplane $wifi $data" || failed=1
   if [[ "$uid" == 2000 ]]; then
-    run_adb restore-unroot unroot || failed=1
+    # adbd can close its reply during restart. Keep the failed command
+    # receipt and accept only the known disconnect after checking state below.
+    if ! run_adb restore-unroot unroot; then
+      grep -Fxq 'adb: unable to connect for unroot: closed' "$prefix-restore-unroot-stderr.txt" || failed=1
+    fi
     run_adb restore-unroot-wait wait-for-device || failed=1
   fi
   [[ "$(read_value restored-uid shell id -u)" == "$uid" ]] || failed=1
+  [[ "$(read_settings final)" == "$airplane $wifi $data" ]] || failed=1
   if (( failed != 0 )); then
     printf 'restore_failed:command_or_exact_state\n' > "$prefix-restore-status.txt"; return 1
   fi

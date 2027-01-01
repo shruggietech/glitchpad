@@ -1,3 +1,4 @@
+import { editInput, verifyEditedBytes } from './lib/pdf-edit-evidence.mjs';
 import { startPdfPrintDialogProbe } from './lib/pdf-print-dialog-probe.mjs';
 import os from 'node:os';
 import { validateOfficeEvidence } from './lib/office-native-evidence.mjs';
@@ -174,7 +175,14 @@ const probe = await mkdtemp(join(tmpdir(), 'glitchpad-pdf-'));
 const fixture = resolve('fixtures/pdf/s049-compatibility.pdf');
 const original = await readFile(fixture);
 await copyFile(fixture, join(probe, 's049-compatibility.pdf'));
-await copyFile(fixture, join(probe, 'warm-delivery.pdf'));
+await copyFile(
+  resolve('fixtures/pdf/s063-form.pdf'),
+  join(probe, 'warm-delivery.pdf'),
+);
+assert.equal(
+  sha256(await readFile(join(probe, 'warm-delivery.pdf'))),
+  editInput,
+);
 const officeFixtures = [
   ['docx', 'word-2013.docx'],
   ['odt', 'reader.odt'],
@@ -336,6 +344,16 @@ try {
     'actual running-instance PDF delivery required',
   );
   assert.equal(result.journey.warm_delivery, true);
+  const edited = await readFile(join(probe, 'warm-delivery.pdf'));
+  Object.assign(result.journey.editing, {
+    input_sha256: editInput,
+    output_sha256: sha256(edited),
+    output_bytes: edited.length,
+    method: 'atomic_replace',
+    original_preserved: false,
+  });
+  verifyEditedBytes(result.journey.editing, false, edited);
+  await writeFile(join(output, 's063-edited.pdf'), edited);
   for (const [format, name] of officeFixtures) {
     assert.ok(deliveries.has(format), 'Missing installed delivery of ' + name);
     const bytes = await readFile(join(probe, name));

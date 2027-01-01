@@ -4,11 +4,15 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 ## [Unreleased]
 
+- S066 reclaims verified partial desktop saves after restart. Ctrl+Shift+S or Command+Shift+S opens Save As for editable text. Android checks the PDF byte limit before opening the destination picker.
+
 - S065 keeps interrupted PDF and text writes out of the directory on Linux filesystems supporting unnamed temporary files. Android warns when a started provider write cannot be verified and keeps edits available for retry.
 
 ### Decisions
 
 2027-01-01. S065 exercises partial writes, save limits and recovery in native CI. Use exclusive creation for new copies, recheck named staging identity and keep the published v0.6.0 evidence separate from the corrected candidate.
+
+2027-01-01. S066 records named writes in private application storage before writing document bytes. A restart skips live writers and uncertain matches. Save As retains exclusive creation and in-place saves keep their revision checks.
 
 ## [0.6.0] - Unreleased
 

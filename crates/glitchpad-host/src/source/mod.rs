@@ -264,12 +264,20 @@ struct HostState {
 #[derive(Default)]
 pub struct DesktopSourceHost {
     state: Mutex<HostState>,
+    staging: persistence::Staging,
 }
 
 impl DesktopSourceHost {
     /// Creates an empty host registry.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn with_staging(root: Option<PathBuf>) -> Self {
+        Self {
+            staging: persistence::Staging::open(root),
+            ..Self::default()
+        }
     }
 
     /// Returns content-free native ownership totals for lifecycle conformance.
@@ -1115,30 +1123,26 @@ impl DesktopSourceHost {
             }
         }
         validate_durability_acknowledgement(&request, &current, guarantee)?;
-        let actual_guarantee =
-            match persistence::replace(&record.path, &request.bytes, &current, pdf_guard) {
-                Ok(guarantee) => guarantee,
-                Err(error) if error.category == CoreErrorCategory::Conflict => {
-                    record.state = SourceState::Changed;
-                    return Err(error);
-                }
-                Err(error) => return Err(error),
-            };
+        let actual_guarantee = match persistence::replace(
+            &self.staging,
+            &record.path,
+            &request.bytes,
+            &current,
+            pdf_guard,
+        ) {
+            Ok(guarantee) => guarantee,
+            Err(error) if error.category == CoreErrorCategory::Conflict => {
+                record.state = SourceState::Changed;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
         let (native_identity, new_revision) = observe_revision(&record.path)?;
         if pdf_guard.is_some() {
             verify_pdf_bytes(&record.path, &request.bytes, &new_revision)?;
         }
         let previous_external_revision = current;
-        record.native_identity = native_identity;
-        record.summary.external_revision = new_revision.clone();
-        record.summary.descriptor.identity = new_revision.identity.clone();
-        record.summary.descriptor.restoration_reference =
-            glitchpad_core::source::opaque_restoration_reference(&new_revision.identity);
-        record.summary.descriptor.byte_length = new_revision.byte_length;
-        record.summary.descriptor.modified_unix_ms = new_revision
-            .modified_unix_nanos
-            .map(|value| i64::try_from(value / 1_000_000).unwrap_or(i64::MAX));
-        record.state = SourceState::Available;
+        update_saved_revision(&mut record, native_identity, &new_revision);
         Ok(SaveReceipt {
             operation_id: request.operation_id,
             source_id: request.source_id,
@@ -1186,7 +1190,7 @@ impl DesktopSourceHost {
             )
             .with_context("reason", "destination_conflict"));
         }
-        persistence::export_generated(path, bytes, None, validate)?;
+        persistence::export_generated(&self.staging, path, bytes, None, validate)?;
         let source =
             self.acquire_with_lifetime(DesktopDelivery::dialog(path), Acquisition::NewCopy)?;
         if let Err(error) = verify_pdf_bytes(path, bytes, &source.external_revision) {
@@ -1203,7 +1207,7 @@ impl DesktopSourceHost {
     /// Returns a safe budget or persistence error without exposing the destination path.
     pub fn save_as(&self, path: &Path, bytes: &[u8]) -> Result<DurabilityGuarantee, CoreError> {
         validate_save_payload(bytes)?;
-        persistence::save_as(path, bytes)
+        persistence::save_as(&self.staging, path, bytes)
     }
 
     /// Saves an explicit copy without replacing its captured original or a file alias.
@@ -1279,7 +1283,7 @@ impl DesktopSourceHost {
             }
             Ok(())
         };
-        persistence::export_generated(path, bytes, destination.as_ref(), validate)
+        persistence::export_generated(&self.staging, path, bytes, destination.as_ref(), validate)
     }
 
     /// Observes an export destination without granting permission to replace the original.
@@ -1388,7 +1392,7 @@ impl DesktopSourceHost {
             Ok(())
         };
         validate()?;
-        persistence::export_generated(path, bytes, destination, validate)
+        persistence::export_generated(&self.staging, path, bytes, destination, validate)
     }
 
     /// Invalidates a source and all leases derived from it.
@@ -1790,6 +1794,23 @@ fn verify_pdf_bytes(
         return Err(failed());
     }
     Ok(())
+}
+
+fn update_saved_revision(
+    record: &mut SourceRecord,
+    native_identity: NativeIdentity,
+    new_revision: &ExternalRevision,
+) {
+    record.native_identity = native_identity;
+    record.summary.external_revision = new_revision.clone();
+    record.summary.descriptor.identity = new_revision.identity.clone();
+    record.summary.descriptor.restoration_reference =
+        glitchpad_core::source::opaque_restoration_reference(&new_revision.identity);
+    record.summary.descriptor.byte_length = new_revision.byte_length;
+    record.summary.descriptor.modified_unix_ms = new_revision
+        .modified_unix_nanos
+        .map(|value| i64::try_from(value / 1_000_000).unwrap_or(i64::MAX));
+    record.state = SourceState::Available;
 }
 
 fn ensure_available_revision(record: &SourceRecord) -> Result<(), CoreError> {

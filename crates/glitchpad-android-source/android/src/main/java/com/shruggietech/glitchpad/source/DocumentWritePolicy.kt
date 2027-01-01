@@ -8,6 +8,18 @@ internal object DocumentWritePolicy {
   fun transientExport(mime: String?, protectedToken: String?): Boolean =
     protectedToken != null && mime == "application/octet-stream"
 
+  // Adjacent decoded lengths can have the same encoded length. Count the
+  // final unpadded bytes before showing the picker or allocating a PDF.
+  fun pdfPayload(encoded: String) {
+    val padding = when {
+      encoded.endsWith("==") -> 2
+      encoded.endsWith("=") -> 1
+      else -> 0
+    }
+    if (encoded.length % 4 != 0) throw IllegalStateException("invalid_input")
+    if (encoded.length / 4 * 3 - padding > 8 * 1024 * 1024) throw IllegalStateException("budget_exceeded")
+  }
+
   fun payload(size: Int, name: String, mime: String?) {
     if (size !in 0..16 * 1024 * 1024) throw IllegalStateException("budget_exceeded")
     if (name.codePointCount(0, name.length) !in 1..256 || name.any { it.isISOControl() || it == '/' || it == '\\' })

@@ -1462,8 +1462,8 @@ export function App({
       ? (
           {
             s:
-              activeSession?.pdf_document &&
-              (event.shiftKey || !canSaveInPlace(activeSession))
+              event.shiftKey ||
+              (activeSession?.pdf_document && !canSaveInPlace(activeSession))
                 ? 'save_as'
                 : 'save',
             c: 'copy',

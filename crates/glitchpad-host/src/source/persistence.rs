@@ -4,7 +4,44 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
+#[cfg(target_os = "linux")]
 use atomic_write_file::AtomicWriteFile;
+
+mod journal;
+
+#[derive(Default)]
+enum Registry {
+    // Standalone registries have no application profile.
+    #[default]
+    Standalone,
+    Application(Option<std::path::PathBuf>),
+}
+
+#[derive(Default)]
+pub(super) struct Staging {
+    registry: Registry,
+    #[cfg(any(test, target_os = "linux"))]
+    force_named: bool,
+}
+
+impl Staging {
+    pub(super) fn open(root: Option<std::path::PathBuf>) -> Self {
+        if let Some(directory) = root.clone() {
+            // A suspended network mount must not block document recovery or startup.
+            #[cfg(not(test))]
+            let _ = std::thread::Builder::new()
+                .name("save-cleanup".into())
+                .spawn(move || journal::recover(&directory));
+            #[cfg(test)]
+            journal::recover(&directory);
+        }
+        Self {
+            registry: Registry::Application(root),
+            #[cfg(any(test, target_os = "linux"))]
+            force_named: false,
+        }
+    }
+}
 use glitchpad_core::contracts::{CoreError, CoreErrorCategory};
 use glitchpad_core::source::{DurabilityGuarantee, ExternalRevision};
 
@@ -19,12 +56,13 @@ pub(super) fn platform_guarantee() -> DurabilityGuarantee {
 }
 
 pub(super) fn replace(
+    staging: &Staging,
     path: &Path,
     bytes: &[u8],
     expected_revision: &ExternalRevision,
     guard: Option<&dyn Fn() -> Result<(), CoreError>>,
 ) -> Result<DurabilityGuarantee, CoreError> {
-    replace_with_revision_check(path, bytes, expected_revision, |path| {
+    replace_with_revision_check(staging, path, bytes, expected_revision, |path| {
         if let Some(validate) = guard {
             validate()?;
         }
@@ -32,50 +70,26 @@ pub(super) fn replace(
     })
 }
 
-// A pending replacement never needs a visible directory entry while bytes
-// are being written on Linux filesystems supporting O_TMPFILE.
 fn prepare_replacement(
+    staging: &Staging,
     path: &Path,
-    permissions: fs::Permissions,
+    original: &fs::Metadata,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
-) -> Result<AtomicWriteFile, CoreError> {
-    let options = &mut AtomicWriteFile::options();
-    #[cfg(unix)]
-    {
-        use atomic_write_file::unix::OpenOptionsExt as _;
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600).preserve_mode(false);
-    }
-    let mut pending = options
-        .open(path)
+) -> Result<Pending, CoreError> {
+    let pending = Pending::replacement(staging, path)
         .map_err(|error| safe_io_error(&error, "save_open_temporary"))?;
-    write(pending.as_file_mut())
-        .and_then(|()| pending.flush())
-        .map_err(|error| safe_io_error(&error, "save_write"))?;
-    {
-        // Never reintroduce privilege bits that a write would normally clear.
-        #[cfg(unix)]
-        let permissions = {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = permissions;
-            permissions.set_mode(permissions.mode() & 0o1777);
-            permissions
-        };
-        pending
-            .set_permissions(permissions)
-            .map_err(|error| safe_io_error(&error, "save_preserve_permissions"))?;
-    }
-    pending
-        .sync_all()
-        .map_err(|error| safe_io_error(&error, "save_sync_file"))?;
-    Ok(pending)
+    pending.prepare(Some(original), write)
 }
 
-pub(super) fn save_as(path: &Path, bytes: &[u8]) -> Result<DurabilityGuarantee, CoreError> {
+pub(super) fn save_as(
+    staging: &Staging,
+    path: &Path,
+    bytes: &[u8],
+) -> Result<DurabilityGuarantee, CoreError> {
     match observe_revision(path) {
-        Ok((_, revision)) => replace(path, bytes, &revision, None),
+        Ok((_, revision)) => replace(staging, path, bytes, &revision, None),
         Err(error) if error.category == CoreErrorCategory::NotFound => {
-            export_generated(path, bytes, None, || Ok(()))
+            export_generated(staging, path, bytes, None, || Ok(()))
         }
         Err(error) => Err(error),
     }
@@ -84,35 +98,61 @@ pub(super) fn save_as(path: &Path, bytes: &[u8]) -> Result<DurabilityGuarantee, 
 struct NamedCopy {
     path: std::path::PathBuf,
     handle: same_file::Handle,
+    lease: Option<journal::Lease>,
 }
 
 impl NamedCopy {
     fn still_owned(&self) -> bool {
-        fs::symlink_metadata(&self.path).is_ok_and(|metadata| metadata.is_file())
+        journal::direct_metadata(&self.path).is_ok_and(|metadata| metadata.is_file())
             && same_file::Handle::from_path(&self.path).is_ok_and(|handle| handle == self.handle)
     }
 }
 
 impl Drop for NamedCopy {
     fn drop(&mut self) {
-        if self.still_owned() {
-            let _ = fs::remove_file(&self.path);
+        match journal::direct_metadata(&self.path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Ok(_) if self.still_owned() && fs::remove_file(&self.path).is_ok() => (),
+            _ => return, // Leave the ownership record for the next startup.
+        }
+        if let Some(lease) = &self.lease {
+            lease.retire();
         }
     }
 }
 
 // The first link to an unnamed inode must be exclusive. Committing an
 // AtomicWriteFile here would replace a competing writer's destination.
-enum PendingCopy {
+enum Pending {
     #[cfg(target_os = "linux")]
     Unnamed(fs::File),
+    #[cfg(target_os = "linux")]
+    Replacement(AtomicWriteFile),
     Named(NamedCopy),
 }
 
-impl PendingCopy {
-    fn open(parent: &Path) -> std::io::Result<Self> {
+impl Pending {
+    fn replacement(staging: &Staging, path: &Path) -> std::io::Result<Self> {
         #[cfg(target_os = "linux")]
-        {
+        if !staging.force_named {
+            use atomic_write_file::unix::OpenOptionsExt as _;
+            use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+            let pending = AtomicWriteFile::options()
+                .mode(0o600)
+                .preserve_mode(false)
+                .open(path)?;
+            if pending.as_file().metadata()?.nlink() == 0 {
+                return Ok(Self::Replacement(pending));
+            }
+            // Drop an empty fallback before writing through our tracked path.
+        }
+        let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+        Self::named(staging, parent)
+    }
+
+    fn open(staging: &Staging, parent: &Path) -> std::io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        if !staging.force_named {
             use nix::{
                 errno::Errno,
                 fcntl::{OFlag, open},
@@ -125,11 +165,12 @@ impl PendingCopy {
                 Err(error) => return Err(error.into()),
             }
         }
-        Self::named(parent)
+        Self::named(staging, parent)
     }
 
-    fn named(parent: &Path) -> std::io::Result<Self> {
-        let temporary = parent.join(format!(".glitchpad-export-{}.tmp", uuid::Uuid::new_v4()));
+    fn named(staging: &Staging, parent: &Path) -> std::io::Result<Self> {
+        let id = uuid::Uuid::new_v4();
+        let temporary = journal::stage_path(parent, id);
         let mut options = fs::OpenOptions::new();
         #[cfg(unix)]
         {
@@ -137,26 +178,59 @@ impl PendingCopy {
             options.mode(0o600);
         }
         let file = options.write(true).create_new(true).open(&temporary)?;
-        Ok(Self::Named(NamedCopy {
+        let mut copy = NamedCopy {
             path: temporary,
             handle: same_file::Handle::from_file(file)?,
-        }))
+            lease: None,
+        };
+        if let Registry::Application(root) = &staging.registry {
+            let root = root.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
+            copy.lease = Some(journal::Lease::register(root, parent, id, &copy.handle)?);
+        }
+        Ok(Self::Named(copy))
     }
 
     fn prepare(
         mut self,
+        original: Option<&fs::Metadata>,
         write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
     ) -> Result<Self, CoreError> {
         let file = match &mut self {
             #[cfg(target_os = "linux")]
             Self::Unnamed(file) => file,
+            #[cfg(target_os = "linux")]
+            Self::Replacement(pending) => pending.as_file_mut(),
             Self::Named(copy) => copy.handle.as_file_mut(),
         };
         write(file)
             .and_then(|()| file.flush())
-            .and_then(|()| file.sync_all())
-            .map_err(|e| safe_io_error(&e, "image_export_stage_write"))?;
+            .map_err(|error| safe_io_error(&error, "save_write"))?;
+        if let Some(original) = original {
+            let permissions = original.permissions();
+            #[cfg(unix)]
+            let permissions = {
+                use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
+                // Match the previous writer's best-effort ownership transfer.
+                let _ = fchown(&*file, Some(original.uid()), Some(original.gid()));
+                let mut permissions = permissions;
+                permissions.set_mode(permissions.mode() & 0o1777);
+                permissions
+            };
+            file.set_permissions(permissions)
+                .map_err(|e| safe_io_error(&e, "save_preserve_permissions"))?;
+        }
+        file.sync_all()
+            .map_err(|error| safe_io_error(&error, "save_sync_file"))?;
         Ok(self)
+    }
+
+    fn commit(self, path: &Path) -> std::io::Result<()> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Replacement(pending) => pending.commit(),
+            Self::Named(copy) if copy.still_owned() => fs::rename(&copy.path, path),
+            _ => Err(std::io::ErrorKind::InvalidData.into()),
+        }
     }
 
     fn install(&self, path: &Path) -> std::io::Result<()> {
@@ -185,19 +259,22 @@ impl PendingCopy {
                 staging.disable_cleanup(true);
                 staging.persist_noclobber(path).map_err(|error| error.error)
             }
+            #[cfg(target_os = "linux")]
+            Self::Replacement(_) => Err(std::io::ErrorKind::InvalidInput.into()),
             Self::Named(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
         }
     }
 }
 
 pub(super) fn export_generated<F: Fn() -> Result<(), CoreError>>(
+    staging: &Staging,
     path: &Path,
     bytes: &[u8],
     destination: Option<&ExternalRevision>,
     validate: F,
 ) -> Result<DurabilityGuarantee, CoreError> {
     if let Some(revision) = destination {
-        return replace_with_revision_check(path, bytes, revision, |path| {
+        return replace_with_revision_check(staging, path, bytes, revision, |path| {
             validate()?;
             observe_revision(path).map(|(_, revision)| revision)
         });
@@ -211,9 +288,9 @@ pub(super) fn export_generated<F: Fn() -> Result<(), CoreError>>(
             true,
         )
     })?;
-    let pending = PendingCopy::open(parent)
+    let pending = Pending::open(staging, parent)
         .map_err(|e| safe_io_error(&e, "image_export_stage"))?
-        .prepare(|file| file.write_all(bytes))?;
+        .prepare(None, |file| file.write_all(bytes))?;
     validate()?;
     pending.install(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -230,7 +307,7 @@ pub(super) fn export_generated<F: Fn() -> Result<(), CoreError>>(
     // Some filesystems defer sync of an unnamed file until it has a link.
     // Publication is already visible, so only downgrade the durability receipt.
     #[cfg(target_os = "linux")]
-    if let PendingCopy::Unnamed(file) = &pending
+    if let Pending::Unnamed(file) = &pending
         && file.sync_all().is_err()
     {
         return Ok(DurabilityGuarantee::AtomicFile);
@@ -244,6 +321,7 @@ pub(super) fn export_generated<F: Fn() -> Result<(), CoreError>>(
 }
 
 fn replace_with_revision_check<F>(
+    staging: &Staging,
     path: &Path,
     bytes: &[u8],
     expected_revision: &ExternalRevision,
@@ -257,6 +335,7 @@ where
     #[cfg(not(unix))]
     let sync_parent_directory = |_path: &Path| Ok(());
     replace_with_revision_check_and_parent_sync(
+        staging,
         path,
         bytes,
         expected_revision,
@@ -266,6 +345,7 @@ where
 }
 
 fn replace_with_revision_check_and_parent_sync<F, S>(
+    staging: &Staging,
     path: &Path,
     bytes: &[u8],
     expected_revision: &ExternalRevision,
@@ -277,7 +357,7 @@ where
     S: FnOnce(&Path) -> Result<(), CoreError>,
 {
     let original = fs::metadata(path).map_err(|error| safe_io_error(&error, "save_metadata"))?;
-    let pending = prepare_replacement(path, original.permissions(), |file| file.write_all(bytes))?;
+    let pending = prepare_replacement(staging, path, &original, |file| file.write_all(bytes))?;
     if observe_destination(path)? != *expected_revision {
         return Err(CoreError::new(
             CoreErrorCategory::Conflict,
@@ -286,7 +366,7 @@ where
             true,
         ));
     }
-    pending.commit().map_err(|error| {
+    pending.commit(path).map_err(|error| {
         CoreError::new(
             CoreErrorCategory::PartialWritePrevented,
             "The replacement did not complete; the original source was preserved",
@@ -347,9 +427,9 @@ mod tests {
                 let path = source.path();
                 let parent = path.parent().unwrap();
                 let copy = parent.join("copy");
-                let active = PendingCopy::named(parent)
+                let active = Pending::named(&Staging::default(), parent)
                     .unwrap()
-                    .prepare(|file| file.write_all(b"other save"))
+                    .prepare(None, |file| file.write_all(b"other save"))
                     .unwrap();
                 let fail = |file: &mut fs::File| {
                     file.write_all(&[b'x'; 1024])?;
@@ -360,11 +440,16 @@ mod tests {
                     }
                     Err(std::io::Error::from(kind))
                 };
-                let permissions = fs::metadata(path).unwrap().permissions();
-                let error = prepare_replacement(path, permissions, fail).err().unwrap();
+                let permissions = fs::metadata(path).unwrap();
+                let error = prepare_replacement(&Staging::default(), path, &permissions, fail)
+                    .err()
+                    .unwrap();
                 assert_eq!(error.category, category);
-                for pending in [PendingCopy::open(parent), PendingCopy::named(parent)] {
-                    let error = pending.unwrap().prepare(fail).err().unwrap();
+                for pending in [
+                    Pending::open(&Staging::default(), parent),
+                    Pending::named(&Staging::default(), parent),
+                ] {
+                    let error = pending.unwrap().prepare(None, fail).err().unwrap();
                     assert_eq!(error.category, category);
                 }
                 assert_eq!(fs::read(path).unwrap(), original);
@@ -373,7 +458,7 @@ mod tests {
                 active.install(&copy).unwrap();
                 drop(active);
                 assert_eq!(fs::read(&copy).unwrap(), b"other save");
-                save_as(path, b"retry").unwrap();
+                save_as(&Staging::default(), path, b"retry").unwrap();
                 assert_eq!(fs::read(path).unwrap(), b"retry");
             }
         }
@@ -383,9 +468,9 @@ mod tests {
     fn substituted_staging_path_is_neither_published_nor_deleted() {
         let source = TemporarySource::new(b"original");
         let parent = source.path().parent().unwrap();
-        let pending = PendingCopy::named(parent)
+        let pending = Pending::named(&Staging::default(), parent)
             .unwrap()
-            .prepare(|file| file.write_all(b"ours"))
+            .prepare(None, |file| file.write_all(b"ours"))
             .unwrap();
         let staging = fs::read_dir(parent)
             .unwrap()
@@ -405,7 +490,7 @@ mod tests {
     fn copy_never_replaces_a_concurrent_creation() {
         let source = TemporarySource::new(b"original");
         let copy = source.path().with_extension("pdf");
-        let error = export_generated(&copy, b"ours", None, || {
+        let error = export_generated(&Staging::default(), &copy, b"ours", None, || {
             fs::write(&copy, b"theirs").unwrap();
             Ok(())
         })
@@ -415,26 +500,81 @@ mod tests {
         assert_eq!(fs::read_dir(copy.parent().unwrap()).unwrap().count(), 2);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn kernel_file_limit_preserves_documents_and_allows_retry() {
+        use std::process::{Command, Stdio};
+        const CHILD: &str = "GLITCHPAD_S066_LIMIT";
+        let payload = vec![b'x'; 128 * 1024];
+        if let Some(directory) = std::env::var_os(CHILD) {
+            let parent = Path::new(&directory);
+            let mut staging = Staging::open(Some(parent.join("private")));
+            staging.force_named = true;
+            for name in ["original", "copy"] {
+                let failure = save_as(&staging, &parent.join(name), &payload).unwrap_err();
+                assert_eq!(failure.context["operation"], "save_write");
+                assert_eq!(failure.context["error_kind"], "FileTooLarge");
+            }
+            return;
+        }
+
+        // A real per-process file size ceiling, with no global storage pressure.
+        // Pass native paths as arguments and keep the signal policy in the child.
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path();
+        let path = parent.join("original");
+        fs::write(&path, b"original").unwrap();
+        let output = Command::new("/bin/sh")
+            .args(["-ec", r#"trap '' XFSZ; ulimit -f 8; exec "$@""#, "limited-save"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "source::persistence::tests::kernel_file_limit_preserves_documents_and_allows_retry"])
+            .env(CHILD, parent)
+            .stdin(Stdio::null())
+            .output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert!(!parent.join("copy").exists());
+        assert_eq!(fs::read_dir(parent).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(parent.join("private")).unwrap().count(), 0);
+        let mut staging = Staging::open(Some(parent.join("private")));
+        staging.force_named = true;
+        for destination in [path, parent.join("copy")] {
+            save_as(&staging, &destination, &payload).unwrap();
+            assert_eq!(fs::read(&destination).unwrap(), payload);
+        }
+        println!("S066 kernel file size limit rejected both writes, clean retry passed");
+    }
+
+    #[test]
+    fn unavailable_profile_refuses_named_writes_before_any_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Pending::named(&Staging::open(None), dir.path()).is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
     #[test]
     fn interrupted_save_preserves_source_and_checks_residue() {
         use std::process::{Command, Stdio};
 
         // Terminate without running destructors after the first KiB. Neither
         // a failed write returning normally nor a panic models this case.
-        const CHILD: &str = "GLITCHPAD_S065_CHILD";
+        const CHILD: &str = "GLITCHPAD_S066_CHILD";
         if let Some(path) = std::env::var_os(CHILD) {
             let path = Path::new(&path);
+            let root = path.parent().unwrap().join("private");
+            let mut staging = Staging::open(Some(root));
+            staging.force_named = std::env::var_os("GLITCHPAD_S066_NAMED").is_some();
             let interrupt = |file: &mut fs::File| {
                 file.write_all(&[b'x'; 1024])?;
-                std::process::exit(65)
+                std::process::exit(66)
             };
             if path.exists() {
-                let permissions = fs::metadata(path).unwrap().permissions();
-                prepare_replacement(path, permissions, interrupt).unwrap();
+                prepare_replacement(&staging, path, &fs::metadata(path).unwrap(), interrupt)
+                    .unwrap();
             } else {
-                PendingCopy::open(path.parent().unwrap())
+                Pending::open(&staging, path.parent().unwrap())
                     .unwrap()
-                    .prepare(interrupt)
+                    .prepare(None, interrupt)
                     .unwrap();
             }
             panic!("commit must never be reached");
@@ -444,47 +584,64 @@ mod tests {
             let source = TemporarySource::new(original);
             let path = source.path();
             let parent = path.parent().unwrap();
+            let root = parent.join("private");
+            fs::create_dir(&root).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+            }
             let decoy = parent.join(".source.md.Zq3RJJ");
             fs::write(&decoy, b"unrelated").unwrap();
             let copy = parent.join("copy");
-            for target in [path, &copy] {
+            for (target, named) in [(path, false), (path, true), (&copy, false), (&copy, true)] {
                 let mut command = Command::new(std::env::current_exe().unwrap());
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
                     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
                 }
-                let before = fs::read_dir(parent).unwrap().count();
-                let output = command
-                    .args([
-                        "--exact",
-                        "source::persistence::tests::interrupted_save_preserves_source_and_checks_residue",
-                    ])
-                    .env(CHILD, target)
-                    .stdin(Stdio::null())
-                    .output()
-                    .unwrap();
-                assert_eq!(output.status.code(), Some(65), "{output:?}");
+                if named {
+                    command.env("GLITCHPAD_S066_NAMED", "1");
+                }
+                let output = command.args(["--exact","source::persistence::tests::interrupted_save_preserves_source_and_checks_residue"])
+                    .env(CHILD, target).stdin(Stdio::null()).output().unwrap();
+                assert_eq!(output.status.code(), Some(66), "{output:?}");
+                let after = fs::read_dir(parent).unwrap().count();
+                if named {
+                    assert_eq!(after, 4);
+                    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+                }
+                #[cfg(target_os = "linux")]
+                if !named
+                    && matches!(
+                        Pending::open(&Staging::default(), parent).unwrap(),
+                        Pending::Unnamed(_)
+                    )
+                {
+                    assert_eq!(after, 3);
+                }
+                let _restarted = crate::source::DesktopSourceHost::with_staging(Some(root.clone()));
                 assert_eq!(fs::read(path).unwrap(), original);
                 assert_eq!(fs::read(&decoy).unwrap(), b"unrelated");
                 assert!(!copy.exists());
-                let after = fs::read_dir(parent).unwrap().count();
-                println!(
-                    "S065 interruption replacement={} added_entries={}",
-                    target == path,
-                    after - before
+                assert_eq!(
+                    fs::read_dir(parent).unwrap().count(),
+                    3,
+                    "owned stage survived restart"
                 );
-                #[cfg(target_os = "linux")]
-                if matches!(PendingCopy::open(parent).unwrap(), PendingCopy::Unnamed(_)) {
-                    assert_eq!(after, before, "abandoned staging file");
-                }
-                // Named files can survive abrupt exit. Never clean by
-                // pattern. This entire disposable fixture is removed at drop.
-                assert!((before..=before + 1).contains(&after));
+                assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+                println!(
+                    "S066 replaced={} forced_named={named} before_restart={} after_restart=0",
+                    target == path,
+                    after - 3
+                );
             }
+            let mut staging = Staging::open(Some(root));
+            staging.force_named = true;
             let (_, revision) = observe_revision(path).unwrap();
-            replace(path, b"complete", &revision, None).unwrap();
-            export_generated(&copy, b"complete", None, || Ok(())).unwrap();
+            replace(&staging, path, b"complete", &revision, None).unwrap();
+            export_generated(&staging, &copy, b"complete", None, || Ok(())).unwrap();
             assert_eq!(fs::read(path).unwrap(), b"complete");
             assert_eq!(fs::read(copy).unwrap(), b"complete");
         }
@@ -494,8 +651,14 @@ mod tests {
     fn replacement_commits_complete_content_and_reports_platform_guarantee() {
         let source = TemporarySource::new(b"original");
         let (_, revision) = observe_revision(source.path()).expect("observe source");
-        let guarantee =
-            replace(source.path(), b"complete replacement", &revision, None).expect("replace");
+        let guarantee = replace(
+            &Staging::default(),
+            source.path(),
+            b"complete replacement",
+            &revision,
+            None,
+        )
+        .expect("replace");
         assert_eq!(
             fs::read(source.path()).expect("read replacement"),
             b"complete replacement"
@@ -507,7 +670,8 @@ mod tests {
     fn save_as_commits_complete_content_to_a_new_destination() {
         let source = TemporarySource::new(b"placeholder");
         let destination = source.path().with_extension("saved.txt");
-        let guarantee = save_as(&destination, b"complete save as").expect("save as");
+        let guarantee =
+            save_as(&Staging::default(), &destination, b"complete save as").expect("save as");
         assert_eq!(
             fs::read(&destination).expect("read destination"),
             b"complete save as"
@@ -531,8 +695,14 @@ mod tests {
             modified_unix_nanos: None,
             change_token: None,
         };
-        let error = replace(source.path(), b"replacement", &revision, None)
-            .expect_err("replacement must fail");
+        let error = replace(
+            &Staging::default(),
+            source.path(),
+            b"replacement",
+            &revision,
+            None,
+        )
+        .expect_err("replacement must fail");
         assert_eq!(error.category, CoreErrorCategory::NotFound);
         assert!(!source.path().exists());
     }
@@ -546,7 +716,14 @@ mod tests {
         fs::set_permissions(source.path(), fs::Permissions::from_mode(0o640))
             .expect("set source permissions");
         let (_, revision) = observe_revision(source.path()).expect("observe source");
-        replace(source.path(), b"replacement", &revision, None).expect("replace source");
+        replace(
+            &Staging::default(),
+            source.path(),
+            b"replacement",
+            &revision,
+            None,
+        )
+        .expect("replace source");
         let mode = fs::metadata(source.path())
             .expect("read replacement metadata")
             .permissions()
@@ -558,12 +735,17 @@ mod tests {
     fn destination_change_during_preparation_aborts_commit_and_cleans_temporary_file() {
         let source = TemporarySource::new(b"original");
         let (_, expected) = observe_revision(source.path()).expect("observe source");
-        let error =
-            replace_with_revision_check(source.path(), b"local replacement", &expected, |path| {
+        let error = replace_with_revision_check(
+            &Staging::default(),
+            source.path(),
+            b"local replacement",
+            &expected,
+            |path| {
                 fs::write(path, b"newer external replacement").expect("external replacement");
                 observe_revision(path).map(|(_, revision)| revision)
-            })
-            .expect_err("stale prepared replacement must fail");
+            },
+        )
+        .expect_err("stale prepared replacement must fail");
         assert_eq!(error.category, CoreErrorCategory::Conflict);
         assert_eq!(
             fs::read(source.path()).expect("read destination"),
@@ -587,6 +769,7 @@ mod tests {
         let source = TemporarySource::new(b"original");
         let (_, expected) = observe_revision(source.path()).expect("observe source");
         let guarantee = replace_with_revision_check_and_parent_sync(
+            &Staging::default(),
             source.path(),
             b"complete replacement",
             &expected,

@@ -1585,6 +1585,59 @@ describe('document foundation shell', () => {
     });
   });
 
+  it.each(['ctrlKey', 'metaKey'])(
+    'keeps keyboard Save As separate from overwrite after cancellation (%s)',
+    async (key) => {
+      const saveAs = vi
+        .fn()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true);
+      const save = vi.fn().mockResolvedValue(saveReceipt);
+      const gateway: DesktopDeliveryGateway = {
+        choose: vi.fn().mockResolvedValue([]),
+        drain: vi.fn().mockResolvedValue([]),
+        materialize: vi.fn(),
+        subscribe: vi.fn().mockResolvedValue(() => undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+        save,
+        saveAs,
+      };
+      const original = {
+        ...initialSessions[2],
+        source_id: 'source',
+        external_revision: revision,
+      };
+      render(
+        <App
+          sessions={[original]}
+          desktopDeliveryGateway={gateway}
+          recoveryGateway={null}
+        />,
+      );
+      const editor = await screen.findByRole('textbox', {
+        name: 'notes.txt text editor',
+      });
+      act(() => {
+        const view = EditorView.findFromDOM(editor)!;
+        view.focus();
+        view.dispatch({
+          changes: { from: view.state.doc.length, insert: ' local edits' },
+        });
+      });
+      for (const count of [1, 2]) {
+        expect(editor).toHaveFocus();
+        fireEvent.keyDown(editor, { key: 'S', [key]: true, shiftKey: true });
+        await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(count));
+        expect(saveAs).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            content: original.content + ' local edits',
+          }),
+        );
+        expect(save).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('offers native desktop Save As for an editable copy and retains its edits after picker cancellation', async () => {
     const original: ShellSession = {
       ...initialSessions[2],

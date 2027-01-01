@@ -409,7 +409,7 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
     if (!transientExport) intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
     args.pdfRequest?.let { request ->
       val encoded = args.pdfBase64 ?: return invoke.reject("invalid_input")
-      if (encoded.length > ((MAX_SAVE_BYTES / 2 + 2) / 3) * 4) return invoke.reject("budget_exceeded")
+      runCatching { DocumentWritePolicy.pdfPayload(encoded) }.onFailure { return invoke.reject(code(it)) }
       runCatching { pdfSaves.register(request) }.getOrElse {
         return invoke.reject(if (it.message == "export_cancelled") "picker_cancelled" else "operation_pending")
       }
@@ -1034,7 +1034,6 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
     private const val MAX_PENDING_DELIVERIES = 64
     private const val MAX_PENDING_REJECTIONS = 64
     private const val MAX_CHUNK_BYTES = 1024L * 1024L
-    private const val MAX_SAVE_BYTES = 16 * 1024 * 1024
     private const val MAX_DIAGNOSTIC_BYTES = 2 * 1024 * 1024
     private const val MAX_DIAGNOSTIC_SHARE_FILES = 16
     private const val DIAGNOSTIC_SHARE_TTL_MS = 60L * 60 * 1000

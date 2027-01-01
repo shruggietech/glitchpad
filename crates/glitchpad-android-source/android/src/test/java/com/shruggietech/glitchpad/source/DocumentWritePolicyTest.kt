@@ -19,6 +19,14 @@ class DocumentWritePolicyTest {
     DocumentWritePolicy.destination(emptyList(), DocumentDestination("provider", "draft"), 0)
   }
 
+  @Test fun pdfBudgetIncludesTheLastUnpaddedByte() {
+    val limit = 8 * 1024 * 1024
+    val encoded = "A".repeat((limit + 2) / 3 * 4)
+    DocumentWritePolicy.pdfPayload(encoded.dropLast(1) + "=")
+    refuses("budget_exceeded") { DocumentWritePolicy.pdfPayload(encoded) }
+    refuses("invalid_input") { DocumentWritePolicy.pdfPayload("AAA") }
+  }
+
   @Test fun descriptorAndReadbackPreventMisreportedSizeAndPartialSuccess() {
     refuses("destination_conflict") { DocumentWritePolicy.descriptorSize(3) }
     refuses("destination_conflict") { DocumentWritePolicy.descriptorSize(-1) }

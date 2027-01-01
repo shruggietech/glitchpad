@@ -304,7 +304,12 @@ pub fn run() {
             #[cfg(not(mobile))]
             {
                 app.manage(lifecycle_probe);
-                let host = source::DesktopSourceHost::new();
+                let host = source::DesktopSourceHost::with_staging(
+                    app.path()
+                        .app_local_data_dir()
+                        .ok()
+                        .map(|root| root.join("save-stages-v1")),
+                );
                 let queue = desktop_delivery::DesktopDeliveryQueue::new();
                 if let Ok(working_directory) = std::env::current_dir() {
                     let _ = queue.enqueue_arguments(

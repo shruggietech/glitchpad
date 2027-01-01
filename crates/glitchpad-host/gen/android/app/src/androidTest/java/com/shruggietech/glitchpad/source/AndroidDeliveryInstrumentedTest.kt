@@ -196,12 +196,28 @@ class AndroidDeliveryInstrumentedTest {
     resolver.call(FixtureGrantProvider.COMMAND_URI, FixtureGrantProvider.METHOD_GRANT, deniedCopy.toString(), null)
     assertTrue("failed output must be deleted by the cooperating provider",
       runCatching { readBytes(deniedCopy) }.exceptionOrNull() is java.io.FileNotFoundException)
+    chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, ActivityResult(Activity.RESULT_CANCELED, Intent()),
+      { clickControl(scenario, "Save As", ".pdf-markup button") }, "Cancelled. No changes were applied.")
+    val shortCopy = grant(requireNotNull(DocumentsContract.createDocument(resolver, grant(documentUri("fixture-root")), "application/pdf", "s066-short-"+UUID.randomUUID()+".pdf")))
+    try {
+      chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(shortCopy),
+        { clickControl(scenario, "Save As", ".pdf-markup button") },
+        "The destination may be incomplete. Verify it before retrying. Your edits remain open.")
+    } finally {
+      val observation = resolver.call(FixtureGrantProvider.COMMAND_URI, "clear_read_failure", shortCopy.toString(), null)
+      assertTrue("provider must truncate a real write", (observation?.getLong("truncated_from") ?: 0L) > 1024L)
+    }
+    assertTrue("short output must preserve the original", formBytes.contentEquals(readBytes(form)))
+    resolver.call(FixtureGrantProvider.COMMAND_URI, FixtureGrantProvider.METHOD_GRANT, shortCopy.toString(), null)
+    assertTrue("provider must remove the incomplete output",
+      runCatching { readBytes(shortCopy) }.exceptionOrNull() is java.io.FileNotFoundException)
     val edited = grant(requireNotNull(DocumentsContract.createDocument(resolver, grant(documentUri("fixture-root")), "application/pdf", "s063-"+UUID.randomUUID()+".pdf")))
     chooseNative(scenario,Intent.ACTION_CREATE_DOCUMENT,chosen(edited),{ clickControl(scenario,"Save As",".pdf-markup button") },"PDF saved and verified.")
     val outputBytes = readBytes(edited)
     assertTrue("Form input must survive Save As",formBytes.contentEquals(readBytes(form)))
     assertFalse("Form destination must contain edits",formBytes.contentEquals(outputBytes))
     editing.put("input_sha256",sha256(formBytes)).put("output_sha256",sha256(outputBytes)).put("output_bytes",outputBytes.size).put("method","provider_copy").put("original_preserved",true)
+    editing.put("truncated_readback_bytes", 1024).put("partial_removed", true).put("cancel_retry_verified", true)
     println("S065 provider readback failure, cleanup, source preservation and retry passed")
     File(clientContext.filesDir,"s063-edited.pdf").writeBytes(outputBytes)
     clickControl(scenario,"Close Fill, sign and mark up")
@@ -586,7 +602,7 @@ class AndroidDeliveryInstrumentedTest {
       chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, ActivityResult(Activity.RESULT_CANCELED, Intent()), { menuAction(scenario, "Save") }, "Cancelled. Your document and edits remain available.")
       waitForCondition(scenario, "!!document.querySelector('.cm-content[contenteditable=true]')", "cancelled draft must remain editable")
       val refused = destination(type, "s046-write-refused")
-      chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(refused), { menuAction(scenario, "Save") }, "Save did not complete. Try again or choose another destination. Your edits remain open.")
+      chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(refused), { if (choice == "New text file") keyboardSave(scenario, saveAs = true) else menuAction(scenario, "Save") }, "Save did not complete. Try again or choose another destination. Your edits remain open.")
       assertEquals("failed native write must not change its empty destination", 0, readBytes(refused).size)
       assertEquals("write refusal must retain every edited source character", text, editableSourceText(scenario))
       val saved = destination(type, "s046-draft")
@@ -3803,13 +3819,14 @@ class AndroidDeliveryInstrumentedTest {
     }
   }
 
-  private fun keyboardSave(scenario: ActivityScenario<MainActivity>) {
+  private fun keyboardSave(scenario: ActivityScenario<MainActivity>, saveAs: Boolean = false) {
+    val modifiers = if (saveAs) KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON else KeyEvent.META_CTRL_ON
     focusNativeWebView(scenario)
     assertEquals("actual editor must hold DOM focus before keyboard Save", "true", evaluate(scenario, "(()=>{const editor=document.querySelector('.cm-content[contenteditable=true]');if(!editor)return false;editor.focus();return document.activeElement===editor;})()"))
     instrumentation.waitForIdleSync()
     val downTime = SystemClock.uptimeMillis()
-    instrumentation.sendKeySync(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_S, 0, KeyEvent.META_CTRL_ON))
-    instrumentation.sendKeySync(KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_S, 0, KeyEvent.META_CTRL_ON))
+    instrumentation.sendKeySync(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_S, 0, modifiers))
+    instrumentation.sendKeySync(KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_S, 0, modifiers))
   }
 
   private fun focusNativeWebView(scenario: ActivityScenario<MainActivity>, deadlineOverride: Long? = null): JSONObject {

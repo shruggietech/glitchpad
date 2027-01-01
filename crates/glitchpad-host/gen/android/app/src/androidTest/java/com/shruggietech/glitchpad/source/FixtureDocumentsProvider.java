@@ -24,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 public final class FixtureDocumentsProvider extends DocumentsProvider {
   private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> READ_FAILURES = new java.util.concurrent.ConcurrentHashMap<>();
 
+  private static final java.util.concurrent.ConcurrentHashMap<String, Long> SHORT_READS = new java.util.concurrent.ConcurrentHashMap<>();
+
   static Bundle configureReadFailure(String documentId, int allowedReads) {
     if (allowedReads < 0 || allowedReads > 8) throw new IllegalArgumentException("fixture_read_budget_invalid");
     READ_FAILURES.put(documentId, new java.util.concurrent.atomic.AtomicInteger(allowedReads));
@@ -33,6 +35,8 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
   static Bundle clearReadFailure(String documentId) {
     java.util.concurrent.atomic.AtomicInteger remaining = READ_FAILURES.remove(documentId);
     Bundle result = new Bundle();
+    Long written = SHORT_READS.remove(documentId);
+    if (written != null) result.putLong("truncated_from", written);
     result.putBoolean("read_refused", remaining != null && remaining.get() < 0);
     return result;
   }
@@ -230,6 +234,15 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
     }
     if ("s047-large.txt".equals(documentId)) ensureLargeFixture();
     File file = documentFile(documentId);
+    if (!mode.contains("w") && documentId.startsWith("s066-short-") && file.length() > 1024) {
+      try (java.io.RandomAccessFile output = new java.io.RandomAccessFile(file, "rw")) {
+        long written = output.length();
+        output.setLength(1024);
+        SHORT_READS.put(documentId, written);
+      } catch (IOException failure) {
+        throw fileNotFound("fixture_truncation_failed", failure);
+      }
+    }
     if (!mode.contains("w")) { awaitHeldRead(documentId); if (signal != null) signal.throwIfCanceled(); }
     java.util.concurrent.atomic.AtomicInteger remainingReads = READ_FAILURES.get(documentId);
     if (!mode.contains("w") && remainingReads != null && remainingReads.getAndDecrement() <= 0) throw new FileNotFoundException("fixture_read_denied");

@@ -4,6 +4,12 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 ## [Unreleased]
 
+- S065 keeps interrupted PDF and text writes out of the directory on Linux filesystems supporting unnamed temporary files. Android warns when a started provider write cannot be verified and keeps edits available for retry.
+
+### Decisions
+
+2027-01-01. S065 exercises partial writes, save limits and recovery in native CI. Use exclusive creation for new copies, recheck named staging identity and keep the published v0.6.0 evidence separate from the corrected candidate.
+
 ## [0.6.0] - Unreleased
 
 - S059 adds horizontal PDF reading, facing pages, fullscreen presentation and document details with individual attachment export.

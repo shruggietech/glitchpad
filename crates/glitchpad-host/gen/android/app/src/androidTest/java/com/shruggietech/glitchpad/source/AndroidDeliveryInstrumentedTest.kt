@@ -178,12 +178,31 @@ class AndroidDeliveryInstrumentedTest {
     waitForCondition(scenario, "window.__editing!==null","enter form, annotation, signature and history edits",deadlineOverride=SystemClock.elapsedRealtime()+90_000L)
     val editing = JSONObject(evaluate(scenario,"window.__editing"))
     assertFalse("PDF editing failed: $editing",editing.has("error"))
+    // Allow the write, then fail the provider's first readback. Retry the
+    // same edits with a fresh destination below and inspect them off-device.
+    val deniedCopy = grant(requireNotNull(DocumentsContract.createDocument(resolver, grant(documentUri("fixture-root")), "application/pdf", "s065-"+UUID.randomUUID()+".pdf")))
+    resolver.call(FixtureGrantProvider.COMMAND_URI, "arm_read_failure", deniedCopy.toString(), android.os.Bundle().apply { putInt("successful_reads", 0) })
+    try {
+      chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(deniedCopy),
+        { clickControl(scenario, "Save As", ".pdf-markup button") },
+        "The destination may be incomplete. Verify it before retrying. Your edits remain open.")
+    } finally {
+      val observation = resolver.call(FixtureGrantProvider.COMMAND_URI, "clear_read_failure", deniedCopy.toString(), null)
+      assertTrue("the failed write must reach provider readback", observation?.getBoolean("read_refused") == true)
+    }
+    assertTrue("failed save must preserve original provider bytes", formBytes.contentEquals(readBytes(form)))
+    // Deleting a document may also revoke its URI grant. Re-grant before
+    // checking absence so permission denial cannot count as deletion.
+    resolver.call(FixtureGrantProvider.COMMAND_URI, FixtureGrantProvider.METHOD_GRANT, deniedCopy.toString(), null)
+    assertTrue("failed output must be deleted by the cooperating provider",
+      runCatching { readBytes(deniedCopy) }.exceptionOrNull() is java.io.FileNotFoundException)
     val edited = grant(requireNotNull(DocumentsContract.createDocument(resolver, grant(documentUri("fixture-root")), "application/pdf", "s063-"+UUID.randomUUID()+".pdf")))
     chooseNative(scenario,Intent.ACTION_CREATE_DOCUMENT,chosen(edited),{ clickControl(scenario,"Save As",".pdf-markup button") },"PDF saved and verified.")
     val outputBytes = readBytes(edited)
     assertTrue("Form input must survive Save As",formBytes.contentEquals(readBytes(form)))
     assertFalse("Form destination must contain edits",formBytes.contentEquals(outputBytes))
     editing.put("input_sha256",sha256(formBytes)).put("output_sha256",sha256(outputBytes)).put("output_bytes",outputBytes.size).put("method","provider_copy").put("original_preserved",true)
+    println("S065 provider readback failure, cleanup, source preservation and retry passed")
     File(clientContext.filesDir,"s063-edited.pdf").writeBytes(outputBytes)
     clickControl(scenario,"Close Fill, sign and mark up")
     fun verifyOffice(format: String, name: String, mime: String, screenshot: String): JSONObject {

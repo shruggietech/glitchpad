@@ -31,7 +31,10 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
   }
 
   static Bundle clearReadFailure(String documentId) {
-    READ_FAILURES.remove(documentId); return new Bundle();
+    java.util.concurrent.atomic.AtomicInteger remaining = READ_FAILURES.remove(documentId);
+    Bundle result = new Bundle();
+    result.putBoolean("read_refused", remaining != null && remaining.get() < 0);
+    return result;
   }
   private static final String ROOT_ID = "fixture-root";
   private static volatile int providerProcessId;

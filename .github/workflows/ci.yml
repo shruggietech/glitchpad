@@ -219,7 +219,11 @@ jobs:
         run: dbus-run-session -- cargo test -p tauri-plugin-single-instance --lib s043_tests --locked
 
       - name: Run desktop source adapter conformance
-        run: cargo test -p glitchpad-host --test desktop_source_conformance --locked
+        run: cargo test -p glitchpad-host --test desktop_source_conformance --test recovery_conformance --locked
+
+      - name: Verify interrupted saves and PDF size limits
+        run: >-
+          cargo test -p glitchpad-host --lib --locked -- --test-threads=1 --show-output source::persistence:: source::tests::stale_session_and_oversized_payloads_fail_before_replacement pdf_save::tests::
 
       - name: Generate original PDF journey fixture
         run: node scripts/check-pdf-fixtures.mjs --stage-reading-journey

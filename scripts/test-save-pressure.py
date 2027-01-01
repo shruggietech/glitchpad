@@ -17,10 +17,10 @@ MAC = sys.platform == "darwin"
 FLAGS = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
 
 
-def run(*args, timeout=120):
+def run(*args, timeout=120, cwd=None):
     result = subprocess.run(
         args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-        creationflags=FLAGS, timeout=timeout, errors="replace",
+        creationflags=FLAGS, timeout=timeout, errors="replace", cwd=cwd,
     )
     if result.returncode:
         raise RuntimeError(result.stdout[-1600:] + result.stderr[-1600:])
@@ -32,29 +32,32 @@ def volume(root):
     mount = root / "mnt"
     mount.mkdir()
     if WINDOWS:
+        # CI may supply a short (8.3) temporary path. Use one canonical image path.
+        root = root.resolve(strict=True)
         image = root / "test.vhd"
         script = root / "create.txt"
-        # Each invocation starts with no selected disk. DiskPart stops on the
-        # first error. Only the newly created virtual disk is ever selected.
-        def diskpart(commands):
-            script.write_text("\n".join(commands) + "\n", encoding="ascii")
-            run("diskpart.exe", "/s", script)
-
+        # DiskPart stops on the first error. Select only the new virtual disk.
         letter = next(c for c in "ZYXWVUTSR" if not Path(c + ":/").exists())
         select = f'select vdisk file="{image}"'
         try:
-            diskpart([
+            commands = [
                 f'create vdisk file="{image}" maximum=64 type=expandable',
                 select, "attach vdisk", "create partition primary",
                 "format fs=ntfs quick label=GPPressure", f"assign letter={letter}",
-            ])
+            ]
+            script.write_text("\n".join(commands) + "\n", encoding="ascii")
+            run("diskpart.exe", "/s", script)
             yield Path(letter + ":/")
         finally:
             if image.exists():
-                # DiskPart requires at least 15 seconds between scripts.
-                # https://learn.microsoft.com/windows-server/administration/windows-commands/diskpart-scripts-and-examples
-                time.sleep(16)
-                diskpart([select, "detach vdisk"])
+                # A second DiskPart session reported an attached image as
+                # detached on hosted Windows. Dismount this exact image by path.
+                run(
+                    "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+                    "Dismount-DiskImage -ImagePath (Join-Path $PWD.Path 'test.vhd') "
+                    "-Confirm:$false -ErrorAction Stop",
+                    cwd=root,
+                )
                 # A successful detach may still leave a transient file lock.
                 for attempt in range(6):
                     try:

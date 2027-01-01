@@ -13,11 +13,14 @@ FR01 → T002–T003. FR02 → T004–T008. FR03 → T002, T004–T009. FR04 →
 - The S066 recovery focus regression failed with the body focused for both Control and Command. The corrected App suite passed 91 tests, including cancel, immediately retry with exact text, avoid overwriting the original, and keep focus on the next recovery decision.
 - The first isolated Linux decoder attempt reused pre-reserved virtual space. While reporting an unexpected result the child aborted on allocation. Restricting the test child to one glibc arena prevented reuse across worker arenas. The test releases the constraint before asserting and never formats the entire output on failure.
 - Across three runs on the revised inputs the 16 MiB decoder refused under a 67,203,072-byte virtual address cap, then decoded the same bytes after release. The isolated 64 MiB filesystem had 1 MiB free. Text and PDF both failed replacement and exclusive creation with `StorageFull`. Originals and the private registry passed inspection. After releasing the filler all four two-MiB retries matched exactly.
+- A final directory count caught a fixture collision. Both retries used the same copy name, so the second retry replaced the first copy after its readback. The corrected probe uses separate PDF and text destinations and checks all four files together after retry, including the empty staging registry.
 - The Android release evidence validator rejected missing heap readings, inconsistent quota readings and lost cleanup observations. The validator exercises both the older provider reserve and the current descriptor quota. Runtime claims use the installed package observations.
 
 The isolated Linux debug build used a 32-byte file size ceiling to interrupt a real text save. The original remained at 24 bytes. After restart, Return accepted recovery and Control+Shift+S opened Save As immediately. Escape cancelled and the same shortcut reopened the dialog. The 53-byte retry matched the edits exactly. This result applies to the container build. Recheck the hosted package independently.
 
 The first frontend lint pass flagged a method reference in the new test double. Preserving its mock type resolved that finding. The corrected suite passed all 775 app tests. The separate validation suite passed 125 tests including all 14 Android release evidence tests. The two opt-in native pressure tests require the controller. Both passed in the Linux validation container.
+
+Two hosted Windows runs completed storage and memory assertions but failed to detach the temporary volume. Waiting between DiskPart sessions did not resolve the conflict. The revised controller uses the canonical image path with an independent dismount command and requires deletion of the image.
 
 ## Native evidence matrix
 

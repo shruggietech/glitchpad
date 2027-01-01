@@ -520,12 +520,21 @@ mod tests {
         fs::write(&text, note).unwrap();
         let size = 2 * 1024 * 1024;
         let cases = [
-            (pdf, form.as_slice(), crate::pdf_save::pressure_pdf(size)),
-            (text, note.as_slice(), vec![b'x'; size]),
+            (
+                pdf,
+                root.join("copy.pdf"),
+                form.as_slice(),
+                crate::pdf_save::pressure_pdf(size),
+            ),
+            (
+                text,
+                root.join("copy.txt"),
+                note.as_slice(),
+                vec![b'x'; size],
+            ),
         ];
-        for (path, original, payload) in &cases {
-            let copy = path.with_extension("copy");
-            for destination in [path, &copy] {
+        for (path, copy, original, payload) in &cases {
+            for destination in [path, copy] {
                 let error = save_as(&staging, destination, payload).unwrap_err();
                 assert_eq!(error.category, CoreErrorCategory::StorageFull, "{error:?}");
                 assert_eq!(fs::read(path).unwrap(), *original);
@@ -541,11 +550,19 @@ mod tests {
         let mut message = String::new();
         io::stdin().read_line(&mut message).unwrap();
         assert_eq!(message.trim(), "released");
-        for (path, _, payload) in cases {
-            for destination in [&path, &path.with_extension("copy")] {
-                save_as(&staging, destination, &payload).unwrap();
-                assert_eq!(fs::read(destination).unwrap(), payload);
+        for (path, copy, _, payload) in &cases {
+            for destination in [path, copy] {
+                save_as(&staging, destination, payload).unwrap();
             }
+        }
+        for (path, copy, _, payload) in &cases {
+            for destination in [path, copy] {
+                assert_eq!(fs::read(destination).unwrap(), *payload);
+            }
+        }
+        assert_eq!(fs::read_dir(root).unwrap().count(), 4);
+        if journal.try_exists().unwrap() {
+            assert_eq!(fs::read_dir(&journal).unwrap().count(), 0);
         }
         println!("S067 storage verified");
     }

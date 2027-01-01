@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 MIB = 1024 * 1024
 WINDOWS = sys.platform == "win32"
@@ -50,7 +51,19 @@ def volume(root):
             yield Path(letter + ":/")
         finally:
             if image.exists():
+                # DiskPart requires at least 15 seconds between scripts.
+                # https://learn.microsoft.com/windows-server/administration/windows-commands/diskpart-scripts-and-examples
+                time.sleep(16)
                 diskpart([select, "detach vdisk"])
+                # A successful detach may still leave a transient file lock.
+                for attempt in range(6):
+                    try:
+                        image.unlink()
+                        break
+                    except PermissionError:
+                        if attempt == 5:
+                            raise
+                        time.sleep(1)
     elif MAC:
         image = root / "test.dmg"
         run("hdiutil", "create", "-size", "64m", "-fs", "HFS+", "-volname", "GPPressure", image)
@@ -189,7 +202,7 @@ def exercise(executable, test, directory=None):
                     with memory_limit(child.pid) as cap:
                         print("S067 process limit bytes", cap, flush=True)
                         send("limited")
-                        expect("memory refused")
+                        expect("decode finished")
                     send("released")
                 expect("memory verified")
             print(child.stdout.read())

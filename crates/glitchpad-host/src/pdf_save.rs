@@ -378,11 +378,12 @@ mod tests {
             println!("S067 rss_before={before}");
             synchronize("memory ready", "limited");
             let result = decode_pdf(&encoded);
-            synchronize("memory refused", "released");
+            synchronize("decode finished", "released");
             let Err(failure) = result else {
                 panic!("OS limit did not reject allocation");
             };
             assert_eq!(failure.category, CoreErrorCategory::ResourceLimit);
+            println!("S067 memory refused");
         }
         assert_eq!(decode_pdf(&encoded).unwrap(), input);
         println!("S067 memory verified");

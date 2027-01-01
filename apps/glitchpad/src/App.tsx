@@ -1283,18 +1283,28 @@ export function App({
   useEffect(() => {
     const id = acceptedFocus.current;
     acceptedFocus.current = null;
-    if (
-      !id ||
-      id !== state.activeId ||
-      recoveryCandidate ||
-      shellRef.current?.hasAttribute('inert')
-    )
-      return;
+    if (!id || id !== state.activeId || recoveryCandidate) return;
     // A startup dialog has no opener inside the shell. Restore keyboard
     // access without focusing the editor and raising the software keyboard.
-    const active = document.activeElement;
-    if (!active || active === document.body || active.id === 'bb-main') {
+    const focusPanel = () => {
+      const active = document.activeElement;
+      if (
+        stateRef.current.activeId !== id ||
+        shellRef.current?.hasAttribute('inert') ||
+        (active && active !== document.body && active.id !== 'bb-main')
+      )
+        return;
       document.getElementById(`panel-${id}`)?.focus({ preventScroll: true });
+    };
+    focusPanel();
+    // WebKit can ignore focus while the PDF panel replaces the startup dialog.
+    // Retry once after layout, respecting any intervening focus or tab change.
+    if (
+      document.activeElement === document.body ||
+      document.activeElement?.id === 'bb-main'
+    ) {
+      const frame = requestAnimationFrame(focusPanel);
+      return () => cancelAnimationFrame(frame);
     }
   }, [state.activeId, recoveryCandidate]);
 

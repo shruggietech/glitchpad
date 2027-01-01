@@ -22,6 +22,8 @@ The first frontend lint pass flagged a method reference in the new test double. 
 
 Two hosted Windows runs completed storage and memory assertions but failed to detach the temporary volume. Waiting between DiskPart sessions did not resolve the conflict. The revised controller uses the canonical image path with an independent dismount command and requires deletion of the image.
 
+The first packaged restart check on Linux at `8544cbe` restored text focus but a recovered PDF still needed two Tabs. Tracing in an isolated Linux build showed the panel received a focus request and the next keyboard event reached the body. A regression test failed before the change. Retry once on the next animation frame if focus is still lost. The revised shell suite passed 92 tests. Two restarts with the same PDF record in the revised Linux build opened Save As immediately after recovery. Escape and keyboard retry also worked.
+
 ## Native evidence matrix
 
 | Target | Storage | Memory | Recovery and readback |

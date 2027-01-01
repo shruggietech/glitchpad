@@ -2075,20 +2075,18 @@ describe('document foundation shell', () => {
     };
     const remove = vi.fn();
     const gateway: RecoveryGateway = {
-      inventory: vi
-        .fn()
-        .mockResolvedValue(
-          withNext
-            ? [
-                entry,
-                {
-                  ...entry,
-                  record_id: '75f1e174-93a5-45b1-aab8-82f28ee11b80',
-                  display_hint: 'second.txt',
-                },
-              ]
-            : [entry],
-        ),
+      inventory: vi.fn().mockResolvedValue(
+        withNext
+          ? [
+              entry,
+              {
+                ...entry,
+                record_id: '75f1e174-93a5-45b1-aab8-82f28ee11b80',
+                display_hint: 'second.txt',
+              },
+            ]
+          : [entry],
+      ),
       persist: vi.fn(),
       load: vi.fn().mockResolvedValue({
         schema_version: 1,
@@ -2135,6 +2133,29 @@ describe('document foundation shell', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Recover' }));
     return { remove, desktop, saveAs };
   }
+
+  it('retries a rejected panel focus once after recovery layout', async () => {
+    let attempts = 0;
+    const rejectFirst = ({ target }: FocusEvent) => {
+      if (
+        target instanceof HTMLElement &&
+        target.id.startsWith('panel-recovery-') &&
+        ++attempts === 1
+      )
+        target.blur();
+    };
+    document.addEventListener('focusin', rejectFirst);
+    try {
+      await acceptRecovery();
+      const panel = await screen.findByRole('region', {
+        name: 'recovered.txt',
+      });
+      await waitFor(() => expect(panel).toHaveFocus());
+      expect(attempts).toBe(2);
+    } finally {
+      document.removeEventListener('focusin', rejectFirst);
+    }
+  });
 
   it('keeps focus on the next recovery decision', async () => {
     await acceptRecovery(true);

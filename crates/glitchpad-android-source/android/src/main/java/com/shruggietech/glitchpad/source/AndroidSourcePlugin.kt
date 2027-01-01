@@ -561,7 +561,9 @@ class AndroidSourcePlugin(private val activity: Activity) : Plugin(activity) {
           args.pdfRequest?.let(pdfSaves::finish)
           // Cleanup never deletes a refused source/alias or a destination we did not write.
           if (started) destination?.let { uri -> runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) } }
-          invoke.reject(code(it))
+          // After writing starts, failure to reopen can leave an unverified
+          // document even if the provider also refuses our cleanup request.
+          invoke.reject(if (started) "write_verification_failed" else code(it))
         }
     }
   }

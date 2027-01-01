@@ -59,6 +59,10 @@ pub(crate) fn decode_pdf(encoded: &str) -> Result<Vec<u8>, CoreError> {
     } else {
         MAX_SAVE_BYTES
     };
+    decode_with_limit(encoded, max)
+}
+
+fn decode_with_limit(encoded: &str, max: u64) -> Result<Vec<u8>, CoreError> {
     let limit = || {
         CoreError::new(
             CoreErrorCategory::BudgetExceeded,
@@ -70,7 +74,20 @@ pub(crate) fn decode_pdf(encoded: &str) -> Result<Vec<u8>, CoreError> {
     if encoded.len() as u64 > max.div_ceil(3) * 4 {
         return Err(limit());
     }
-    let bytes = STANDARD.decode(encoded).map_err(|_| failure())?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(base64::decoded_len_estimate(encoded.len()))
+        .map_err(|_| {
+            CoreError::new(
+                CoreErrorCategory::ResourceLimit,
+                "Insufficient memory to prepare the PDF",
+                true,
+                true,
+            )
+        })?;
+    STANDARD
+        .decode_vec(encoded, &mut bytes)
+        .map_err(|_| failure())?;
     if bytes.len() as u64 > max {
         return Err(limit());
     }
@@ -281,6 +298,38 @@ mod tests {
     use super::*;
     use crate::source::{DesktopDelivery, DesktopSourceHost};
     use std::fs;
+
+    #[test]
+    fn desktop_and_android_pdf_budgets_check_decoded_bytes() {
+        for max in [MAX_SAVE_BYTES, MAX_SAVE_BYTES / 2] {
+            let mut input = vec![0; usize::try_from(max).unwrap()];
+            input[..5].copy_from_slice(b"%PDF-");
+            let exact = STANDARD.encode(&input);
+            let before = crate::performance::current_working_set_bytes().unwrap();
+            let decoded = decode_with_limit(&exact, max).unwrap();
+            let during = crate::performance::current_working_set_bytes().unwrap();
+            assert_eq!(decoded, input);
+            drop(decoded);
+            println!(
+                "S065 decoded_bytes={max} test_process_rss_before={before} test_process_rss_with_output={during}"
+            );
+            let encoded_len = exact.len();
+            drop(exact);
+            input.push(0);
+            let over = STANDARD.encode(&input);
+            assert_eq!(over.len(), encoded_len);
+            assert_eq!(
+                decode_with_limit(&over, max).unwrap_err().category,
+                CoreErrorCategory::BudgetExceeded
+            );
+            drop(over);
+            let invalid = "!".repeat(encoded_len + 1);
+            assert_eq!(
+                decode_with_limit(&invalid, max).unwrap_err().category,
+                CoreErrorCategory::BudgetExceeded
+            );
+        }
+    }
 
     #[test]
     fn desktop_save_conflict_import_and_create_only_copy() {

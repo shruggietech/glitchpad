@@ -32,46 +32,161 @@ pub(super) fn replace(
     })
 }
 
-pub(super) fn save_as(path: &Path, bytes: &[u8]) -> Result<DurabilityGuarantee, CoreError> {
-    let existing_permissions = fs::metadata(path)
-        .ok()
-        .map(|metadata| metadata.permissions());
-    let mut pending = AtomicWriteFile::options()
+// A pending replacement never needs a visible directory entry while bytes
+// are being written on Linux filesystems supporting O_TMPFILE.
+fn prepare_replacement(
+    path: &Path,
+    permissions: fs::Permissions,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> Result<AtomicWriteFile, CoreError> {
+    let options = &mut AtomicWriteFile::options();
+    #[cfg(unix)]
+    {
+        use atomic_write_file::unix::OpenOptionsExt as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600).preserve_mode(false);
+    }
+    let mut pending = options
         .open(path)
-        .map_err(|error| safe_io_error(&error, "save_as_open_temporary"))?;
-    if let Some(permissions) = existing_permissions {
+        .map_err(|error| safe_io_error(&error, "save_open_temporary"))?;
+    write(pending.as_file_mut())
+        .and_then(|()| pending.flush())
+        .map_err(|error| safe_io_error(&error, "save_write"))?;
+    {
+        // Never reintroduce privilege bits that a write would normally clear.
+        #[cfg(unix)]
+        let permissions = {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = permissions;
+            permissions.set_mode(permissions.mode() & 0o1777);
+            permissions
+        };
         pending
             .set_permissions(permissions)
-            .map_err(|error| safe_io_error(&error, "save_as_preserve_permissions"))?;
+            .map_err(|error| safe_io_error(&error, "save_preserve_permissions"))?;
     }
     pending
-        .write_all(bytes)
-        .map_err(|error| safe_io_error(&error, "save_as_write"))?;
-    pending
-        .flush()
-        .map_err(|error| safe_io_error(&error, "save_as_flush"))?;
-    pending
         .sync_all()
-        .map_err(|error| safe_io_error(&error, "save_as_sync_file"))?;
-    pending.commit().map_err(|error| {
-        CoreError::new(
-            CoreErrorCategory::PartialWritePrevented,
-            "Save As did not complete; no partial destination was exposed",
-            true,
-            true,
-        )
-        .with_context("operation", "save_as_commit")
-        .with_context("error_kind", format!("{:?}", error.kind()))
-    })?;
-    #[cfg(unix)]
-    sync_parent_after_commit(path)?;
-    Ok(platform_guarantee())
+        .map_err(|error| safe_io_error(&error, "save_sync_file"))?;
+    Ok(pending)
 }
 
-struct Cleanup(std::path::PathBuf);
-impl Drop for Cleanup {
+pub(super) fn save_as(path: &Path, bytes: &[u8]) -> Result<DurabilityGuarantee, CoreError> {
+    match observe_revision(path) {
+        Ok((_, revision)) => replace(path, bytes, &revision, None),
+        Err(error) if error.category == CoreErrorCategory::NotFound => {
+            export_generated(path, bytes, None, || Ok(()))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+struct NamedCopy {
+    path: std::path::PathBuf,
+    handle: same_file::Handle,
+}
+
+impl NamedCopy {
+    fn still_owned(&self) -> bool {
+        fs::symlink_metadata(&self.path).is_ok_and(|metadata| metadata.is_file())
+            && same_file::Handle::from_path(&self.path).is_ok_and(|handle| handle == self.handle)
+    }
+}
+
+impl Drop for NamedCopy {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        if self.still_owned() {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+// The first link to an unnamed inode must be exclusive. Committing an
+// AtomicWriteFile here would replace a competing writer's destination.
+enum PendingCopy {
+    #[cfg(target_os = "linux")]
+    Unnamed(fs::File),
+    Named(NamedCopy),
+}
+
+impl PendingCopy {
+    fn open(parent: &Path) -> std::io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        {
+            use nix::{
+                errno::Errno,
+                fcntl::{OFlag, open},
+                sys::stat::Mode,
+            };
+            let flags = OFlag::O_TMPFILE | OFlag::O_WRONLY | OFlag::O_CLOEXEC;
+            match open(parent, flags, Mode::S_IRUSR | Mode::S_IWUSR) {
+                Ok(fd) => return Ok(Self::Unnamed(fd.into())),
+                Err(Errno::EOPNOTSUPP | Errno::EISDIR) => (),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Self::named(parent)
+    }
+
+    fn named(parent: &Path) -> std::io::Result<Self> {
+        let temporary = parent.join(format!(".glitchpad-export-{}.tmp", uuid::Uuid::new_v4()));
+        let mut options = fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.write(true).create_new(true).open(&temporary)?;
+        Ok(Self::Named(NamedCopy {
+            path: temporary,
+            handle: same_file::Handle::from_file(file)?,
+        }))
+    }
+
+    fn prepare(
+        mut self,
+        write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+    ) -> Result<Self, CoreError> {
+        let file = match &mut self {
+            #[cfg(target_os = "linux")]
+            Self::Unnamed(file) => file,
+            Self::Named(copy) => copy.handle.as_file_mut(),
+        };
+        write(file)
+            .and_then(|()| file.flush())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| safe_io_error(&e, "image_export_stage_write"))?;
+        Ok(self)
+    }
+
+    fn install(&self, path: &Path) -> std::io::Result<()> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Unnamed(file) => {
+                use nix::{
+                    fcntl::{AT_FDCWD, AtFlags},
+                    unistd::linkat,
+                };
+                use std::os::fd::AsRawFd;
+                let fd = format!("/proc/self/fd/{}", file.as_raw_fd());
+                linkat(
+                    AT_FDCWD,
+                    fd.as_str(),
+                    AT_FDCWD,
+                    path,
+                    AtFlags::AT_SYMLINK_FOLLOW,
+                )?;
+                Ok(())
+            }
+            Self::Named(copy) if copy.still_owned() => {
+                // Use the platform's exclusive move when available, including
+                // on volumes without hard links. NamedCopy owns cleanup.
+                let mut staging = tempfile::TempPath::try_from_path(&copy.path)?;
+                staging.disable_cleanup(true);
+                staging.persist_noclobber(path).map_err(|error| error.error)
+            }
+            Self::Named(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
+        }
     }
 }
 
@@ -87,8 +202,7 @@ pub(super) fn export_generated<F: Fn() -> Result<(), CoreError>>(
             observe_revision(path).map(|(_, revision)| revision)
         });
     }
-    // Linking an independent staged file creates a complete destination atomically and
-    // fails if another writer creates the chosen name. Rename would silently overwrite it.
+    // Publication must fail if another writer creates the chosen name.
     let parent = path.parent().ok_or_else(|| {
         CoreError::new(
             CoreErrorCategory::InvalidInput,
@@ -97,19 +211,11 @@ pub(super) fn export_generated<F: Fn() -> Result<(), CoreError>>(
             true,
         )
     })?;
-    let temporary = parent.join(format!(".glitchpad-export-{}.tmp", uuid::Uuid::new_v4()));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|e| safe_io_error(&e, "image_export_stage"))?;
-    let cleanup = Cleanup(temporary);
-    file.write_all(bytes)
-        .and_then(|()| file.flush())
-        .and_then(|()| file.sync_all())
-        .map_err(|e| safe_io_error(&e, "image_export_stage_write"))?;
+    let pending = PendingCopy::open(parent)
+        .map_err(|e| safe_io_error(&e, "image_export_stage"))?
+        .prepare(|file| file.write_all(bytes))?;
     validate()?;
-    fs::hard_link(&cleanup.0, path).map_err(|e| {
+    pending.install(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             CoreError::new(
                 CoreErrorCategory::Conflict,
@@ -121,8 +227,15 @@ pub(super) fn export_generated<F: Fn() -> Result<(), CoreError>>(
             safe_io_error(&e, "image_export_commit")
         }
     })?;
-    drop(file);
-    drop(cleanup);
+    // Some filesystems defer sync of an unnamed file until it has a link.
+    // Publication is already visible, so only downgrade the durability receipt.
+    #[cfg(target_os = "linux")]
+    if let PendingCopy::Unnamed(file) = &pending
+        && file.sync_all().is_err()
+    {
+        return Ok(DurabilityGuarantee::AtomicFile);
+    }
+    drop(pending);
     #[cfg(unix)]
     if sync_parent_after_commit(path).is_err() {
         return Ok(DurabilityGuarantee::AtomicFile);
@@ -164,22 +277,7 @@ where
     S: FnOnce(&Path) -> Result<(), CoreError>,
 {
     let original = fs::metadata(path).map_err(|error| safe_io_error(&error, "save_metadata"))?;
-    let permissions = original.permissions();
-    let mut pending = AtomicWriteFile::options()
-        .open(path)
-        .map_err(|error| safe_io_error(&error, "save_open_temporary"))?;
-    pending
-        .set_permissions(permissions)
-        .map_err(|error| safe_io_error(&error, "save_preserve_permissions"))?;
-    pending
-        .write_all(bytes)
-        .map_err(|error| safe_io_error(&error, "save_write"))?;
-    pending
-        .flush()
-        .map_err(|error| safe_io_error(&error, "save_flush"))?;
-    pending
-        .sync_all()
-        .map_err(|error| safe_io_error(&error, "save_sync_file"))?;
+    let pending = prepare_replacement(path, original.permissions(), |file| file.write_all(bytes))?;
     if observe_destination(path)? != *expected_revision {
         return Err(CoreError::new(
             CoreErrorCategory::Conflict,
@@ -232,6 +330,165 @@ mod tests {
 
     use super::*;
     use crate::source::tests::TemporarySource;
+
+    #[test]
+    fn partial_writes_fail_cleanly_and_allow_retry() {
+        use std::io::ErrorKind;
+        for (kind, category) in [
+            (ErrorKind::StorageFull, CoreErrorCategory::StorageFull),
+            (ErrorKind::OutOfMemory, CoreErrorCategory::Unavailable),
+            (
+                ErrorKind::PermissionDenied,
+                CoreErrorCategory::PermissionRevoked,
+            ),
+        ] {
+            for original in [b"%PDF-original".as_slice(), b"plain text"] {
+                let source = TemporarySource::new(original);
+                let path = source.path();
+                let parent = path.parent().unwrap();
+                let copy = parent.join("copy");
+                let active = PendingCopy::named(parent)
+                    .unwrap()
+                    .prepare(|file| file.write_all(b"other save"))
+                    .unwrap();
+                let fail = |file: &mut fs::File| {
+                    file.write_all(&[b'x'; 1024])?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        assert_eq!(file.metadata()?.permissions().mode() & 0o077, 0);
+                    }
+                    Err(std::io::Error::from(kind))
+                };
+                let permissions = fs::metadata(path).unwrap().permissions();
+                let error = prepare_replacement(path, permissions, fail).err().unwrap();
+                assert_eq!(error.category, category);
+                for pending in [PendingCopy::open(parent), PendingCopy::named(parent)] {
+                    let error = pending.unwrap().prepare(fail).err().unwrap();
+                    assert_eq!(error.category, category);
+                }
+                assert_eq!(fs::read(path).unwrap(), original);
+                assert!(!copy.exists());
+                assert_eq!(fs::read_dir(parent).unwrap().count(), 2);
+                active.install(&copy).unwrap();
+                drop(active);
+                assert_eq!(fs::read(&copy).unwrap(), b"other save");
+                save_as(path, b"retry").unwrap();
+                assert_eq!(fs::read(path).unwrap(), b"retry");
+            }
+        }
+    }
+
+    #[test]
+    fn substituted_staging_path_is_neither_published_nor_deleted() {
+        let source = TemporarySource::new(b"original");
+        let parent = source.path().parent().unwrap();
+        let pending = PendingCopy::named(parent)
+            .unwrap()
+            .prepare(|file| file.write_all(b"ours"))
+            .unwrap();
+        let staging = fs::read_dir(parent)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path != source.path())
+            .unwrap();
+        fs::rename(&staging, parent.join("moved")).unwrap();
+        fs::write(&staging, b"unrelated").unwrap();
+        let target = parent.join("destination");
+        assert!(pending.install(&target).is_err());
+        drop(pending);
+        assert!(!target.exists());
+        assert_eq!(fs::read(staging).unwrap(), b"unrelated");
+    }
+
+    #[test]
+    fn copy_never_replaces_a_concurrent_creation() {
+        let source = TemporarySource::new(b"original");
+        let copy = source.path().with_extension("pdf");
+        let error = export_generated(&copy, b"ours", None, || {
+            fs::write(&copy, b"theirs").unwrap();
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.category, CoreErrorCategory::Conflict);
+        assert_eq!(fs::read(&copy).unwrap(), b"theirs");
+        assert_eq!(fs::read_dir(copy.parent().unwrap()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn interrupted_save_preserves_source_and_checks_residue() {
+        use std::process::{Command, Stdio};
+
+        // Terminate without running destructors after the first KiB. Neither
+        // a failed write returning normally nor a panic models this case.
+        const CHILD: &str = "GLITCHPAD_S065_CHILD";
+        if let Some(path) = std::env::var_os(CHILD) {
+            let path = Path::new(&path);
+            let interrupt = |file: &mut fs::File| {
+                file.write_all(&[b'x'; 1024])?;
+                std::process::exit(65)
+            };
+            if path.exists() {
+                let permissions = fs::metadata(path).unwrap().permissions();
+                prepare_replacement(path, permissions, interrupt).unwrap();
+            } else {
+                PendingCopy::open(path.parent().unwrap())
+                    .unwrap()
+                    .prepare(interrupt)
+                    .unwrap();
+            }
+            panic!("commit must never be reached");
+        }
+
+        for original in [b"%PDF-original".as_slice(), b"plain text"] {
+            let source = TemporarySource::new(original);
+            let path = source.path();
+            let parent = path.parent().unwrap();
+            let decoy = parent.join(".source.md.Zq3RJJ");
+            fs::write(&decoy, b"unrelated").unwrap();
+            let copy = parent.join("copy");
+            for target in [path, &copy] {
+                let mut command = Command::new(std::env::current_exe().unwrap());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+                }
+                let before = fs::read_dir(parent).unwrap().count();
+                let output = command
+                    .args([
+                        "--exact",
+                        "source::persistence::tests::interrupted_save_preserves_source_and_checks_residue",
+                    ])
+                    .env(CHILD, target)
+                    .stdin(Stdio::null())
+                    .output()
+                    .unwrap();
+                assert_eq!(output.status.code(), Some(65), "{output:?}");
+                assert_eq!(fs::read(path).unwrap(), original);
+                assert_eq!(fs::read(&decoy).unwrap(), b"unrelated");
+                assert!(!copy.exists());
+                let after = fs::read_dir(parent).unwrap().count();
+                println!(
+                    "S065 interruption replacement={} added_entries={}",
+                    target == path,
+                    after - before
+                );
+                #[cfg(target_os = "linux")]
+                if matches!(PendingCopy::open(parent).unwrap(), PendingCopy::Unnamed(_)) {
+                    assert_eq!(after, before, "abandoned staging file");
+                }
+                // Named files can survive abrupt exit. Never clean by
+                // pattern. This entire disposable fixture is removed at drop.
+                assert!((before..=before + 1).contains(&after));
+            }
+            let (_, revision) = observe_revision(path).unwrap();
+            replace(path, b"complete", &revision, None).unwrap();
+            export_generated(&copy, b"complete", None, || Ok(())).unwrap();
+            assert_eq!(fs::read(path).unwrap(), b"complete");
+            assert_eq!(fs::read(copy).unwrap(), b"complete");
+        }
+    }
 
     #[test]
     fn replacement_commits_complete_content_and_reports_platform_guarantee() {

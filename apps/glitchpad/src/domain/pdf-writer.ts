@@ -1,6 +1,6 @@
 import { PDF_LIMITS } from './pdf-contract';
 
-import type { MarkEdit, MarkIndex } from './pdf-markup';
+import type { MarkEdit, FieldEdit, MarkIndex } from './pdf-markup';
 // An edit stages both source and result. Reserve room for the worker's graph,
 // transfer copies, bounded decoded streams and serializer buffers.
 export function pdfWriterInputLimit(android: boolean): number {
@@ -8,6 +8,7 @@ export function pdfWriterInputLimit(android: boolean): number {
 }
 export type PdfPageCommand =
   | MarkEdit
+  | FieldEdit
   | { op: 'inspect' }
   | { op: 'arrange' | 'export'; pages: readonly number[] }
   | { op: 'insert'; before: number; imports: readonly Uint8Array[] };
@@ -27,10 +28,12 @@ type Request = {
 const failures = {
   busy: 'Another PDF is being prepared. Try again when it finishes.',
   size: 'This edit exceeds the PDF writer’s memory or page limit.',
-  protected: 'Encrypted or digitally signed PDFs cannot be edited.',
+  protected:
+    'Editing could invalidate a digital signature or remove encryption. This PDF cannot be edited.',
   relationship:
     'This change would break PDF links, forms, or structure. Keep related pages together.',
-  unsupported: 'This PDF contains features the page writer cannot preserve.',
+  unsupported:
+    'This PDF contains unsupported features such as dynamic forms or actions. No changes were made.',
   failed: 'Could not verify this edit. No PDF was written.',
 };
 export class PdfWriterError extends Error {
@@ -63,11 +66,15 @@ function isResult(
     !importedCounts.every(count)
   )
     return false;
-  if (command.op === 'inspect' || command.op === 'mark')
+  if (
+    command.op === 'inspect' ||
+    command.op === 'mark' ||
+    command.op === 'field'
+  )
     return (
       pageCount === sourceCount &&
       !importedCounts.length &&
-      (command.op === 'mark' || !!value.index)
+      (command.op !== 'inspect' || !!value.index)
     );
   return command.op === 'insert'
     ? importedCounts.length === command.imports.length &&
@@ -91,6 +98,9 @@ export async function writePdfPages({
     imports.length > PDF_LIMITS.pages ||
     imports.reduce((n, b) => n + b.length, source.length) > limit ||
     ('pages' in command && !count(command.pages.length)) ||
+    (command.op === 'field' &&
+      (command.appearances ?? []).reduce((sum, p) => sum + p.rgba.length, 0) >
+        limit) ||
     (command.op === 'mark' && (command.pixels?.rgba.length ?? 0) > limit)
   )
     throw new PdfWriterError('size');

@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="root" path="signatures-v1/" />
         <exclude domain="root" path="recovery-v1/" />
         <exclude domain="file" path="clipboard/" />
         <exclude domain="sharedpref" path="glitchpad_android_sources.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="root" path="signatures-v1/" />
         <exclude domain="root" path="recovery-v1/" />
         <exclude domain="file" path="clipboard/" />
         <exclude domain="sharedpref" path="glitchpad_android_sources.xml" />

@@ -88,3 +88,18 @@
   padding-block: 8px;
   border-top: 1px solid var(--gl-border);
 }
+
+.pdf-signature {
+  display: block;
+  width: 100%;
+  max-height: 12rem;
+  object-fit: contain;
+  background: white;
+  border: 1px solid var(--gl-border);
+  box-sizing: border-box;
+}
+.pdf-signature[data-drawing='true'] {
+  touch-action: none;
+  cursor: crosshair;
+  max-height: none;
+}

@@ -6,7 +6,8 @@ import { writePdfPages } from './pdf-writer';
 export type Box = [number, number, number, number];
 export interface Mark {
   id: string;
-  kind: 'text' | 'note' | 'ink' | 'highlight' | 'marker' | 'image';
+  kind:
+    'text' | 'note' | 'ink' | 'highlight' | 'marker' | 'image' | 'signature';
   rect: Box;
   text: string;
   color: string;
@@ -20,7 +21,25 @@ export interface Pixels {
   height: number;
   rgba: Uint8Array;
 }
+export interface PdfField {
+  id: string;
+  label: string;
+  kind: 'text' | 'choice' | 'check' | 'radio' | 'unsupported';
+  value: string;
+  options: { value: string; label: string }[];
+  readOnly: boolean;
+  maxLength: number;
+  multiline: boolean;
+  sizes: [number, number][];
+}
+export type FieldEdit = {
+  op: 'field';
+  id: string;
+  value: string;
+  appearances?: Pixels[];
+};
 export interface MarkIndex {
+  fields: PdfField[];
   marks: (Mark & { page: number })[];
   pages: { box: Box; rotation: number }[];
   foreign: number;

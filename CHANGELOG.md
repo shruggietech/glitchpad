@@ -10,6 +10,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 - S061 adds editable PDF text, highlights, drawings, anchored notes and local images with editable alternative text, decorative or unset status.
 
+- S062 adds visible PDF signatures, an optional on-device signature library and ordinary fillable form controls.
+
 ### Decisions
 
 2026-12-28. S059 retains the pinned PDF.js worker, enforces attachment limits before export and reuses native destination pickers. The PDF compatibility job now checks writer contracts and the reader journey. Editing and release activation remain future work.
@@ -19,6 +21,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 2026-12-28. S060 reopens staged PDF output before commit and refuses changes that would lose unsupported relationships. Edits use bounded snapshots (16 MiB desktop and 8 MiB Android per writer input set or output). Android uses a new provider document. Restart restores the current snapshot as a detached copy with no overwrite authority.
 
 2026-12-28. S061 extends the pinned PDF.js worker adapter to write standard annotations and appearances. It links image descriptions through the PDF structure tree, keeps the existing snapshot and recovery limits and reuses temporary native imports. Other readers' annotations remain read-only in Glitchpad. Qualification and release documentation remain with #236 and #237.
+
+2026-12-28. S062 writes visible signature stamps separately from certificate signing. The bounded, opt-in local library is excluded from Android backup and transfer. The isolated writer updates supported AcroForm values and appearances before verification. The browser journey now includes fill and sign. Full platform evidence and release activation remain with #236 and #237.
 
 ## [0.5.0] - Unreleased
 

@@ -25,6 +25,8 @@ import { createRequestId } from '../domain/request-id';
 import { PdfWriterError } from '../domain/pdf-writer';
 import { PdfMarkLayer, type SelectionAnchor } from './PdfMarkLayer';
 import { TaskSurface } from './TaskSurface';
+import { PdfSignature } from './PdfSignature';
+import { PdfFill } from './PdfFill';
 import './PdfMarkup.css';
 
 type Props = {
@@ -46,6 +48,7 @@ const labels = {
   marker: 'Freehand highlight',
   highlight: 'Highlight selection',
   image: 'Image',
+  signature: 'Signature',
 };
 interface Draft {
   mark: Mark;
@@ -65,7 +68,7 @@ function newDraft(
     r - x,
     kind === 'note'
       ? 24
-      : kind === 'image'
+      : kind === 'image' || kind === 'signature'
         ? Math.min(
             (r - x) * 0.6,
             ((t - y) * 0.6 * pixels!.width) / pixels!.height,
@@ -76,7 +79,7 @@ function newDraft(
     t - y,
     kind === 'note'
       ? 24
-      : kind === 'image'
+      : kind === 'image' || kind === 'signature'
         ? (width * pixels!.height) / pixels!.width
         : 64,
   );
@@ -158,6 +161,7 @@ export function PdfMarkup({
   const [mode, setMode] = useState<'menu' | 'place' | 'review'>('menu');
   const [picking, setPicking] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [tool, setTool] = useState<'signature' | 'form'>();
   const [notes, setNotes] = useState(false);
   const request = useRef<AbortController | null>(null);
   const fields = useRef<HTMLFieldSetElement>(null);
@@ -193,7 +197,10 @@ export function PdfMarkup({
     ? marks.filter(
         (m) =>
           m.kind === 'note' ||
-          (m.text && m.kind !== 'image' && m.kind !== 'text'),
+          (m.text &&
+            m.kind !== 'signature' &&
+            m.kind !== 'image' &&
+            m.kind !== 'text'),
       )
     : marks;
   const selected =
@@ -296,7 +303,8 @@ export function PdfMarkup({
       setDraft(undefined);
       setError('');
       setMode('menu');
-    } else close();
+    } else if (tool) setTool(undefined);
+    else close();
   }
   if (mode !== 'menu' && currentPage && (!draft || draft.page === current)) {
     const placing = mode === 'place' && draft?.page === current;
@@ -339,7 +347,7 @@ export function PdfMarkup({
   return (
     <TaskSurface
       open
-      title="Markup and images"
+      title="Fill, sign and mark up"
       className="pdf-tools pdf-markup"
       opener={opener}
       onOpenChange={(open) => {
@@ -357,9 +365,57 @@ export function PdfMarkup({
           Cancel operation
         </Button>
       )}
-      {index && !m && (
+      {index && !m && tool && (
+        <>
+          <Button
+            variant="ghost"
+            disabled={locked}
+            onClick={() => setTool(undefined)}
+          >
+            Back to markup
+          </Button>
+          {tool === 'signature' ? (
+            <PdfSignature
+              session={session}
+              locked={locked || !ready}
+              place={(pixels, alt) => {
+                if (!currentPage) return;
+                const next = newDraft(
+                  'signature',
+                  current,
+                  currentPage.box,
+                  [],
+                  pixels,
+                );
+                next.mark.alt = 'described';
+                next.mark.text = alt;
+                setDraft(next);
+                setTool(undefined);
+                setError('');
+              }}
+            />
+          ) : (
+            <PdfFill
+              limit={pdfEditLimit(session)}
+              fields={index.fields}
+              apply={invoke}
+              locked={locked}
+            />
+          )}
+        </>
+      )}
+      {index && !m && !tool && (
         <>
           <div className="pdf-tool-actions">
+            {!!index.fields?.length && (
+              <Button
+                variant="secondary"
+                disabled={locked}
+                onClick={() => setTool('form')}
+              >
+                Fill form
+              </Button>
+            )}
             {(Object.keys(labels) as Mark['kind'][]).map((kind) => (
               <Button
                 key={kind}
@@ -367,7 +423,13 @@ export function PdfMarkup({
                 disabled={
                   locked || !ready || (kind === 'highlight' && !selected.length)
                 }
-                onClick={() => (kind === 'image' ? void image() : start(kind))}
+                onClick={() =>
+                  kind === 'signature'
+                    ? setTool('signature')
+                    : kind === 'image'
+                      ? void image()
+                      : start(kind)
+                }
               >
                 {labels[kind]}
               </Button>
@@ -492,7 +554,7 @@ export function PdfMarkup({
             <Field
               id="mark-text"
               label={
-                m.kind === 'image'
+                m.kind === 'image' || m.kind === 'signature'
                   ? 'Alternative text'
                   : m.kind === 'text'
                     ? 'Text'
@@ -512,7 +574,7 @@ export function PdfMarkup({
             />
           )}
           <div className="pdf-mark-fields">
-            {m.kind !== 'image' && (
+            {m.kind !== 'image' && m.kind !== 'signature' && (
               <Field
                 id="mark-color"
                 label="Color"

@@ -817,7 +817,7 @@ export const PdfSurface = forwardRef<TextEditorHandle, Props>(
         >
           {pdfOrganizer && (
             <Button variant="secondary" onClick={() => setTask('markup')}>
-              Markup and images
+              Fill, sign and mark up
             </Button>
           )}
           {pdfOrganizer && (

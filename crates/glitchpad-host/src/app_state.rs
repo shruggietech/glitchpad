@@ -492,3 +492,116 @@ fn sync_root(root: &Path) -> Result<(), CoreError> {
 fn sync_root(_root: &Path) -> Result<(), CoreError> {
     Ok(())
 }
+
+#[derive(Clone, serde::Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SignatureAsset {
+    name: String,
+    alt: String,
+    width: usize,
+    height: usize,
+    rgba: String,
+}
+
+impl SignatureAsset {
+    fn valid(&self) -> bool {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        [&self.name, &self.alt]
+            .iter()
+            .all(|s| !s.trim().is_empty() && s.len() <= 1024 && !s.contains('\0'))
+            && (1..=1024).contains(&self.width)
+            && (1..=512).contains(&self.height)
+            && self.rgba.len() <= 2_796_204
+            && STANDARD.decode(&self.rgba).is_ok_and(|v| {
+                v.len() == self.width * self.height * 4 && v.chunks_exact(4).any(|p| p[3] != 0)
+            })
+    }
+}
+
+#[derive(Clone, serde::Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SignatureCollection {
+    version: u8,
+    revision: u32,
+    entries: Vec<SignatureAsset>,
+}
+
+impl SignatureCollection {
+    fn valid(&self) -> bool {
+        self.version == 1
+            && self.entries.len() <= 32
+            && self.entries.iter().map(|v| v.rgba.len()).sum::<usize>() <= 8 * 1024 * 1024
+            && self.entries.iter().all(SignatureAsset::valid)
+    }
+}
+
+impl ApplicationStateStore {
+    pub(crate) fn signatures(
+        &self,
+        update: Option<SignatureCollection>,
+    ) -> Result<SignatureCollection, CoreError> {
+        const LIMIT: usize = 9 * 1024 * 1024;
+        let _guard = self.guard()?;
+        let path = self.root.join("collection.json");
+        let invalid = || storage_error("signature_collection_invalid");
+        let current = match read_bounded(&path, LIMIT).map_err(|_| invalid())? {
+            None => SignatureCollection {
+                version: 1,
+                revision: 0,
+                entries: Vec::new(),
+            },
+            Some(bytes) => serde_json::from_slice::<SignatureCollection>(&bytes)
+                .ok()
+                .filter(SignatureCollection::valid)
+                .ok_or_else(invalid)?,
+        };
+        let Some(mut next) = update else {
+            return Ok(current);
+        };
+        if next.revision != current.revision || !next.valid() {
+            return Err(invalid());
+        }
+        next.revision = current.revision.checked_add(1).ok_or_else(invalid)?;
+        atomic_json(&self.root, &path, &next, LIMIT)?;
+        Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+
+    #[test]
+    fn private_library_survives_restart_and_rejects_stale_or_invalid_writes() {
+        let root = std::env::temp_dir().join(format!("gp-signatures-{}", uuid::Uuid::new_v4()));
+        let store = ApplicationStateStore::open(&root).unwrap();
+        let entry = SignatureAsset {
+            name: "署名".into(),
+            alt: "My signature".into(),
+            width: 1,
+            height: 1,
+            rgba: "AAAA/w==".into(),
+        };
+        assert!(store.signatures(None).unwrap().entries.is_empty());
+        let mut library = SignatureCollection {
+            version: 1,
+            revision: 0,
+            entries: vec![entry.clone(), entry],
+        };
+        assert_eq!(store.signatures(Some(library.clone())).unwrap().revision, 1);
+        assert!(store.signatures(Some(library.clone())).is_err());
+        let store = ApplicationStateStore::open(&root).unwrap();
+        library = store.signatures(None).unwrap();
+        assert_eq!(library.entries.len(), 2);
+        assert_eq!(library.entries[0].name, "署名");
+        library.entries[0].width = 99;
+        assert!(store.signatures(Some(library.clone())).is_err());
+        library.entries.clear();
+        store.signatures(Some(library)).unwrap();
+        assert!(store.signatures(None).unwrap().entries.is_empty());
+        fs::write(root.join("collection.json"), b"broken").unwrap();
+        assert!(store.signatures(None).is_err());
+        fs::remove_file(root.join("collection.json")).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+}

@@ -12,6 +12,7 @@ export function encodePdfBytes(bytes: Uint8Array): string {
 
 export type PdfOrganizerAction =
   | import('./pdf-markup').MarkEdit
+  | import('./pdf-markup').FieldEdit
   | { op: 'arrange' | 'exportPages'; pages: string[] }
   | { op: 'insert'; before: string | null }
   | { op: 'undo' | 'redo' | 'save' | 'saveAs' | 'cancel' };

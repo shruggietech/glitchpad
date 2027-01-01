@@ -6,6 +6,7 @@ const engine = vi.hoisted(() => ({
   getDocument: vi.fn(),
   transports: [] as Array<{
     requestDataRange(begin: number, end: number): void;
+    onDataRange: ReturnType<typeof vi.fn>;
   }>,
 }));
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
@@ -118,6 +119,35 @@ afterEach(() => {
 });
 
 describe('PDF controller actual asynchronous ownership', () => {
+  it('reassembles bounded reads into exactly one reply per PDF.js range', async () => {
+    const chunk = 256 * 1024;
+    const source = lease(
+      vi.fn((offset: number, length: number) =>
+        Promise.resolve(new Uint8Array(length).fill(offset > chunk ? 2 : 1)),
+      ),
+    );
+    source.length = chunk + 8192;
+    engine.getDocument.mockReturnValue(load(doc()));
+    await controller().open(source);
+    const transport = engine.transports[0];
+    transport.requestDataRange(4096, source.length);
+    await vi.waitFor(() =>
+      expect(transport.onDataRange).toHaveBeenCalledOnce(),
+    );
+    const [begin, data] = transport.onDataRange.mock.calls[0] as [
+      number,
+      Uint8Array,
+    ];
+    expect(begin).toBe(4096);
+    expect(data.length).toBe(chunk + 4096);
+    expect(data[chunk - 1]).toBe(1);
+    expect(data[chunk]).toBe(2);
+    expect(source.read).toHaveBeenCalledWith(
+      4096,
+      chunk,
+      expect.any(AbortSignal),
+    );
+  });
   it('ignores a late rejected range from a replaced source', async () => {
     const late = deferred<Uint8Array>();
     const first = lease(

@@ -68,7 +68,7 @@ export async function runPdfAction(
     );
     if (!imports.length) return null;
     command = { op: 'insert', before, imports };
-  } else if (action.op === 'mark') {
+  } else if (action.op === 'mark' || action.op === 'field') {
     command = action;
   } else if ('pages' in action) {
     command = {
@@ -97,7 +97,7 @@ export async function runPdfAction(
       ...inserted,
       ...ids.slice(command.before),
     ];
-  } else if (command.op === 'mark') pages = ids;
+  } else if (command.op === 'mark' || command.op === 'field') pages = ids;
   else pages = command.pages.map((index) => ids[index]);
   if (result.pageCount !== pages.length)
     throw new Error('serialization_failed');

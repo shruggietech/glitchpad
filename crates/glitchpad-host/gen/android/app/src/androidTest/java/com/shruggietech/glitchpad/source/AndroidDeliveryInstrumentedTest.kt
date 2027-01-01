@@ -211,8 +211,28 @@ class AndroidDeliveryInstrumentedTest {
     resolver.call(FixtureGrantProvider.COMMAND_URI, FixtureGrantProvider.METHOD_GRANT, shortCopy.toString(), null)
     assertTrue("provider must remove the incomplete output",
       runCatching { readBytes(shortCopy) }.exceptionOrNull() is java.io.FileNotFoundException)
+    chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, ActivityResult(Activity.RESULT_CANCELED, Intent()),
+      { clickControl(scenario, "Save As", ".pdf-markup button") }, "Cancelled. No changes were applied.")
+    val quotaCopy = grant(requireNotNull(DocumentsContract.createDocument(resolver, grant(documentUri("fixture-root")), "application/pdf", "s067-quota-"+UUID.randomUUID()+".pdf")))
+    val atWrite = android.os.Build.VERSION.SDK_INT >= 26
+    chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(quotaCopy),
+      { clickControl(scenario, "Save As", ".pdf-markup button") },
+      if (atWrite) "The destination may be incomplete. Verify it before retrying. Your edits remain open."
+      else "Save did not complete. Try again or choose another destination. Your edits remain open.")
+    editing.put("quota", quotaObservation(quotaCopy, atWrite))
+    assertTrue("quota failure changed the source", formBytes.contentEquals(readBytes(form)))
+    if (atWrite) {
+      resolver.call(FixtureGrantProvider.COMMAND_URI, FixtureGrantProvider.METHOD_GRANT, quotaCopy.toString(), null)
+      assertTrue("failed proxy output must be removed",
+        runCatching { readBytes(quotaCopy) }.exceptionOrNull() is java.io.FileNotFoundException)
+    } else {
+      assertEquals("refusal before writing must preserve destination", 0, readBytes(quotaCopy).size)
+      DocumentsContract.deleteDocument(resolver, quotaCopy)
+    }
     val edited = grant(requireNotNull(DocumentsContract.createDocument(resolver, grant(documentUri("fixture-root")), "application/pdf", "s063-"+UUID.randomUUID()+".pdf")))
-    chooseNative(scenario,Intent.ACTION_CREATE_DOCUMENT,chosen(edited),{ clickControl(scenario,"Save As",".pdf-markup button") },"PDF saved and verified.")
+    editing.put("heap_load", withHeapLoad {
+      chooseNative(scenario,Intent.ACTION_CREATE_DOCUMENT,chosen(edited),{ clickControl(scenario,"Save As",".pdf-markup button") },"PDF saved and verified.")
+    })
     val outputBytes = readBytes(edited)
     assertTrue("Form input must survive Save As",formBytes.contentEquals(readBytes(form)))
     assertFalse("Form destination must contain edits",formBytes.contentEquals(outputBytes))
@@ -593,6 +613,7 @@ class AndroidDeliveryInstrumentedTest {
       created.add(uri)
       return uri
     }
+    val textSave = JSONObject()
     for ((choice, type, name, text) in listOf(
       listOf("New Markdown", "text/markdown", "Untitled.md", "# S046 draft\n\nS046_MARKDOWN_BYTES_Ω\n"),
       listOf("New text file", "text/plain", "Untitled.txt", "S046_TEXT_BYTES_Ω\nsecond line\n")
@@ -601,12 +622,16 @@ class AndroidDeliveryInstrumentedTest {
       replaceEditorText(scenario, text)
       chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, ActivityResult(Activity.RESULT_CANCELED, Intent()), { menuAction(scenario, "Save") }, "Cancelled. Your document and edits remain available.")
       waitForCondition(scenario, "!!document.querySelector('.cm-content[contenteditable=true]')", "cancelled draft must remain editable")
-      val refused = destination(type, "s046-write-refused")
+      val refused = destination(type, if (choice == "New text file") "s067-quota" else "s046-write-refused")
       chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(refused), { if (choice == "New text file") keyboardSave(scenario, saveAs = true) else menuAction(scenario, "Save") }, "Save did not complete. Try again or choose another destination. Your edits remain open.")
+      if (choice == "New text file") textSave.put("quota", quotaObservation(refused, false))
       assertEquals("failed native write must not change its empty destination", 0, readBytes(refused).size)
       assertEquals("write refusal must retain every edited source character", text, editableSourceText(scenario))
       val saved = destination(type, "s046-draft")
-      chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(saved), { if (choice == "New text file") keyboardSave(scenario) else menuAction(scenario, "Save") }, "Saved after native verification.")
+      val load = withHeapLoad {
+        chooseNative(scenario, Intent.ACTION_CREATE_DOCUMENT, chosen(saved), { if (choice == "New text file") keyboardSave(scenario) else menuAction(scenario, "Save") }, "Saved after native verification.")
+      }
+      if (choice == "New text file") textSave.put("heap_load", load)
       waitForCondition(scenario, "(()=>{const n=document.querySelector('[data-draft-identity]');return !!n&&n.textContent.includes('Saved')&&!n.textContent.includes('Unsaved changes');})()", "dirty state must clear after actual native save receipt")
       assertTrue("saved draft must match exact expected UTF-8 bytes", text.toByteArray(Charsets.UTF_8).contentEquals(readBytes(saved)))
       recordJourneyReadback(4, "utf8", text.toByteArray(Charsets.UTF_8), readBytes(saved))
@@ -652,7 +677,7 @@ class AndroidDeliveryInstrumentedTest {
     println("recovery_evidence=launcher:pass,new_markdown:pass,new_text:pass,native_open:pass,exact_save_reopen:pass,keyboard_ctrl_s_receipt_reopen:pass,cancel:pass,failed_write:pass,readonly_copy:pass,dirty_close_pending:pass,diagnostic_save_share:pass,menu_local_zoom:pass,api:" + Build.VERSION.SDK_INT)
     System.out.flush()
     saveScreenshot("s046-authoring.png")
-    retainReleaseEvidence(scenario, "authoring")
+    retainReleaseEvidence(scenario, "authoring", observations = JSONObject().put("text_save", textSave))
     created.forEach { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
 
   }
@@ -3817,6 +3842,35 @@ class AndroidDeliveryInstrumentedTest {
       captureEditorFocusFailure(scenario, "new_draft_readiness", JSONObject().put("expected_name", expectedName).put("previous_surface_id", previous))
       throw failure
     }
+  }
+
+  private fun quotaObservation(destination: Uri, atWrite: Boolean): JSONObject {
+    val result = requireNotNull(resolver.call(FixtureGrantProvider.COMMAND_URI, "take_quota", destination.toString(), null))
+    if (atWrite) {
+      val requested = result.getLong("requested_bytes")
+      assertTrue("an actual write must reach the proxy", requested > 0)
+      return JSONObject().put("stage", "write").put("requested_bytes", requested).put("capacity_bytes", 0)
+    }
+    val available = result.getLong("available", -1)
+    val reserve = result.getLong("reserve")
+    assertTrue("provider must enforce a storage reserve", available >= 0 && available < reserve)
+    return JSONObject().put("stage", "open").put("available_bytes", available).put("reserve_bytes", reserve)
+  }
+
+  private fun withHeapLoad(save: () -> Unit): JSONObject {
+    val runtime = Runtime.getRuntime()
+    val headroom = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
+    val size = minOf(16L * 1024 * 1024, headroom / 8).toInt()
+    assertTrue("insufficient heap headroom to qualify", size > 0)
+    val before = android.os.Debug.getPss() * 1024L
+    val held = ByteArray(size)
+    for (index in held.indices step 4096) held[index] = 90
+    val loaded = android.os.Debug.getPss() * 1024L
+    save()
+    // Read each touched page after native verification to keep it live through Save As.
+    for (index in held.indices step 4096) check(held[index].toInt() == 90)
+    return JSONObject().put("retained_bytes", size).put("headroom_bytes", headroom)
+      .put("pss_before", before).put("pss_loaded", loaded)
   }
 
   private fun keyboardSave(scenario: ActivityScenario<MainActivity>, saveAs: Boolean = false) {

@@ -47,6 +47,11 @@ public final class FixtureGrantProvider extends ContentProvider {
       getContext().getSharedPreferences("s046-share", 0).edit().clear().commit();
       return new Bundle();
     }
+    if ("take_quota".equals(method) && argument != null) {
+      Uri uri = Uri.parse(argument);
+      if (!DOCUMENT_AUTHORITY.equals(uri.getAuthority())) throw new SecurityException("fixture_quota_authority");
+      return FixtureDocumentsProvider.takeQuota(DocumentsContract.getDocumentId(uri));
+    }
     if (("arm_read_failure".equals(method) || "clear_read_failure".equals(method)) && argument != null) {
       Uri uri = Uri.parse(argument);
       if (!DOCUMENT_AUTHORITY.equals(uri.getAuthority())) throw new SecurityException("fixture_read_authority");

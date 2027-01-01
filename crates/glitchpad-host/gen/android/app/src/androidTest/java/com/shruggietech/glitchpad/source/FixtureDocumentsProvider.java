@@ -26,6 +26,36 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
 
   private static final java.util.concurrent.ConcurrentHashMap<String, Long> SHORT_READS = new java.util.concurrent.ConcurrentHashMap<>();
 
+  private static final java.util.concurrent.ConcurrentHashMap<String, Bundle> QUOTAS = new java.util.concurrent.ConcurrentHashMap<>();
+
+  static Bundle takeQuota(String documentId) {
+    return QUOTAS.remove(documentId);
+  }
+
+  // Exercise a real write through Android's descriptor proxy. This provider
+  // has zero writable capacity, independent of free space on the emulator.
+  @android.annotation.TargetApi(26)
+  private ParcelFileDescriptor limitedOutput(String id) throws FileNotFoundException {
+    android.os.storage.StorageManager storage = getContext().getSystemService(android.os.storage.StorageManager.class);
+    try {
+      return storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_WRITE,
+          new android.os.ProxyFileDescriptorCallback() {
+            @Override public long onGetSize() { return 0; }
+
+            @Override public int onWrite(long offset, int size, byte[] data) throws android.system.ErrnoException {
+              Bundle result = new Bundle();
+              result.putLong("requested_bytes", size);
+              QUOTAS.put(id, result);
+              throw new android.system.ErrnoException("write", android.system.OsConstants.ENOSPC);
+            }
+
+            @Override public void onRelease() {}
+          }, new android.os.Handler(Looper.getMainLooper()));
+    } catch (IOException failure) {
+      throw fileNotFound("fixture_quota_proxy", failure);
+    }
+  }
+
   static Bundle configureReadFailure(String documentId, int allowedReads) {
     if (allowedReads < 0 || allowedReads > 8) throw new IllegalArgumentException("fixture_read_budget_invalid");
     READ_FAILURES.put(documentId, new java.util.concurrent.atomic.AtomicInteger(allowedReads));
@@ -234,6 +264,21 @@ public final class FixtureDocumentsProvider extends DocumentsProvider {
     }
     if ("s047-large.txt".equals(documentId)) ensureLargeFixture();
     File file = documentFile(documentId);
+    if (mode.contains("w") && documentId.startsWith("s067-quota-")) {
+      if (android.os.Build.VERSION.SDK_INT >= 26 && documentId.endsWith(".pdf")) {
+        return limitedOutput(documentId);
+      }
+      // On older providers enforce a free-space reserve before opening.
+      long available = file.getUsableSpace();
+      long reserve = file.getTotalSpace();
+      if (available < reserve) {
+        Bundle result = new Bundle();
+        result.putLong("available", available);
+        result.putLong("reserve", reserve);
+        QUOTAS.put(documentId, result);
+        throw new FileNotFoundException("fixture_quota_exhausted");
+      }
+    }
     if (!mode.contains("w") && documentId.startsWith("s066-short-") && file.length() > 1024) {
       try (java.io.RandomAccessFile output = new java.io.RandomAccessFile(file, "rw")) {
         long written = output.length();

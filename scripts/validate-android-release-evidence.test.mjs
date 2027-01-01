@@ -98,6 +98,15 @@ function row(caseId) {
       readback('back_retained_utf8'),
     ],
     observations: {
+      text_save: {
+        quota: { stage: 'open', available_bytes: 300, reserve_bytes: 400 },
+        heap_load: {
+          retained_bytes: 128,
+          headroom_bytes: 1024,
+          pss_before: 2048,
+          pss_loaded: 2304,
+        },
+      },
       exact_text_verified: true,
       recovery_phase: 'verify',
       back_retained: true,
@@ -148,6 +157,16 @@ function row(caseId) {
       editing: {
         method: 'provider_copy',
         original_preserved: true,
+        truncated_readback_bytes: 1024,
+        partial_removed: true,
+        cancel_retry_verified: true,
+        quota: { stage: 'open', available_bytes: 300, reserve_bytes: 400 },
+        heap_load: {
+          retained_bytes: 128,
+          headroom_bytes: 1024,
+          pss_before: 2048,
+          pss_loaded: 2304,
+        },
         field: 'Ada',
         undo_redo: true,
         input_sha256: editInput,
@@ -538,11 +557,37 @@ test('ODT release evidence binds the captured screenshot bytes', async () => {
   }
 });
 
+test('text retry evidence requires a provider reserve and live heap load', () => {
+  const entry = row('authoring');
+  const validate = () =>
+    validateReleaseRow(entry, { ...expected, caseId: 'authoring' });
+  validate();
+  delete entry.observations.text_save.heap_load;
+  assert.throws(validate, /text bounded heap/u);
+});
+
+test('API 36 needs a measured attempted write above the provider quota', () => {
+  const pdf = row('pdf');
+  pdf.identity.api_level = 36;
+  const validate = () =>
+    validateReleaseRow(pdf, { ...expected, api: 36, caseId: 'pdf' });
+  assert.throws(validate, /PDF provider quota/u);
+  const quota = { stage: 'write', requested_bytes: 2048, capacity_bytes: 0 };
+  pdf.observations.editing.quota = quota;
+  validate();
+  quota.requested_bytes = 0;
+  assert.throws(validate, /PDF provider quota/u);
+});
+
 test('PDF release rows reject false worker, fixture, input, cache, print and disposal facts', () => {
   validateReleaseRow(row('pdf'), { ...expected, caseId: 'pdf' });
   for (const mutate of [
     (p) => (p.facts.worker = 'false'),
     (p) => (p.editing.original_preserved = false),
+    (p) => (p.editing.partial_removed = false),
+    (p) => (p.editing.quota.reserve_bytes = 200),
+    (p) => (p.editing.heap_load.retained_bytes = 0),
+    (p) => (p.editing.heap_load.pss_loaded = null),
     (p) => (p.fixture_sha256 = 'c'.repeat(64)),
     (p) => (p.docx.heading_focus = false),
     (p) => (p.docx.fixture_sha256 = 'a'.repeat(64)),

@@ -2064,7 +2064,7 @@ describe('document foundation shell', () => {
     expect(onDecision).toHaveBeenCalledWith('refuse');
   });
 
-  it('loads native recovery inventory and opens an accepted record as dirty recovery-only', async () => {
+  async function acceptRecovery(withNext = false) {
     const entry = {
       record_id: '37d21d4b-674d-41fa-b792-29b7c2012ed3',
       display_hint: 'recovered.txt',
@@ -2075,7 +2075,18 @@ describe('document foundation shell', () => {
     };
     const remove = vi.fn();
     const gateway: RecoveryGateway = {
-      inventory: vi.fn().mockResolvedValue([entry]),
+      inventory: vi.fn().mockResolvedValue(
+        withNext
+          ? [
+              entry,
+              {
+                ...entry,
+                record_id: '75f1e174-93a5-45b1-aab8-82f28ee11b80',
+                display_hint: 'second.txt',
+              },
+            ]
+          : [entry],
+      ),
       persist: vi.fn(),
       load: vi.fn().mockResolvedValue({
         schema_version: 1,
@@ -2102,19 +2113,86 @@ describe('document foundation shell', () => {
       remove,
     };
 
-    render(<App sessions={[]} recoveryGateway={gateway} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Recover' }));
-
-    expect(
-      await screen.findByRole('region', { name: 'recovered.txt' }),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(
-        screen.getByRole('region', { name: 'recovered.txt' }),
-      ).toHaveTextContent('Recovered exact content'),
+    const saveAs = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const desktop = {
+      choose: vi.fn().mockResolvedValue([]),
+      drain: vi.fn().mockResolvedValue([]),
+      materialize: vi.fn(),
+      subscribe: vi.fn().mockResolvedValue(() => undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      save: vi.fn(),
+      saveAs,
+    } satisfies DesktopDeliveryGateway;
+    render(
+      <App
+        sessions={[]}
+        recoveryGateway={gateway}
+        desktopDeliveryGateway={desktop}
+      />,
     );
-    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recover' }));
+    return { remove, desktop, saveAs };
+  }
+
+  it('retries a rejected panel focus once after recovery layout', async () => {
+    let attempts = 0;
+    const rejectFirst = ({ target }: FocusEvent) => {
+      if (
+        target instanceof HTMLElement &&
+        target.id.startsWith('panel-recovery-') &&
+        ++attempts === 1
+      )
+        target.blur();
+    };
+    document.addEventListener('focusin', rejectFirst);
+    try {
+      await acceptRecovery();
+      const panel = await screen.findByRole('region', {
+        name: 'recovered.txt',
+      });
+      await waitFor(() => expect(panel).toHaveFocus());
+      expect(attempts).toBe(2);
+    } finally {
+      document.removeEventListener('focusin', rejectFirst);
+    }
   });
+
+  it('keeps focus on the next recovery decision', async () => {
+    await acceptRecovery(true);
+    await screen.findByText(/Recover second\.txt/);
+    expect(screen.getByRole('button', { name: 'Recover' })).toHaveFocus();
+  });
+
+  it.each(['ctrlKey', 'metaKey'])(
+    'supports immediate keyboard Save As after explicit recovery (%s)',
+    async (key) => {
+      const { remove, desktop, saveAs } = await acceptRecovery();
+
+      expect(
+        await screen.findByRole('region', { name: 'recovered.txt' }),
+      ).toBeVisible();
+      await waitFor(() =>
+        expect(
+          screen.getByRole('region', { name: 'recovered.txt' }),
+        ).toHaveTextContent('Recovered exact content'),
+      );
+      expect(remove).not.toHaveBeenCalled();
+      const panel = screen.getByRole('region', { name: 'recovered.txt' });
+      for (const count of [1, 2]) {
+        expect(panel).toHaveFocus();
+        fireEvent.keyDown(document.activeElement!, {
+          key: 'S',
+          shiftKey: true,
+          [key]: true,
+        });
+        await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(count));
+        expect(saveAs).toHaveBeenLastCalledWith(
+          expect.objectContaining({ content: 'Recovered exact content' }),
+        );
+        expect(desktop.save).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('snapshots dirty content after the idle interval without exposing it to errors', async () => {
     vi.useFakeTimers();

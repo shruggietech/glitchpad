@@ -1279,6 +1279,35 @@ export function App({
       });
   };
 
+  const acceptedFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = acceptedFocus.current;
+    acceptedFocus.current = null;
+    if (!id || id !== state.activeId || recoveryCandidate) return;
+    // A startup dialog has no opener inside the shell. Restore keyboard
+    // access without focusing the editor and raising the software keyboard.
+    const focusPanel = () => {
+      const active = document.activeElement;
+      if (
+        stateRef.current.activeId !== id ||
+        shellRef.current?.hasAttribute('inert') ||
+        (active && active !== document.body && active.id !== 'bb-main')
+      )
+        return;
+      document.getElementById(`panel-${id}`)?.focus({ preventScroll: true });
+    };
+    focusPanel();
+    // WebKit can ignore focus while the PDF panel replaces the startup dialog.
+    // Retry once after layout, respecting any intervening focus or tab change.
+    if (
+      document.activeElement === document.body ||
+      document.activeElement?.id === 'bb-main'
+    ) {
+      const frame = requestAnimationFrame(focusPanel);
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [state.activeId, recoveryCandidate]);
+
   const resolveRecoveryCandidate = (decision: RecoveryCandidateDecision) => {
     if (!recoveryCandidate) return;
     if (decision === 'cancel') {
@@ -1296,17 +1325,16 @@ export function App({
     void recovery
       .accept(recoveryCandidate)
       .then((record) => {
-        dispatch({
-          type: 'open',
-          session:
-            record.restoredPdf ??
-            projectRecoveredSession({
-              inventory: recoveryCandidate,
-              content: record.content,
-              snapshot_session_revision: record.snapshot_session_revision,
-              text_profile: record.text_profile,
-            }),
-        });
+        const session =
+          record.restoredPdf ??
+          projectRecoveredSession({
+            inventory: recoveryCandidate,
+            content: record.content,
+            snapshot_session_revision: record.snapshot_session_revision,
+            text_profile: record.text_profile,
+          });
+        acceptedFocus.current = session.id;
+        dispatch({ type: 'open', session });
       })
       .catch(() => {
         setCommandStatus(

@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { arch, release, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -32,35 +33,43 @@ export function verifyParagraph(actual, raw) {
   return { characters: actual.length, sha256 };
 }
 
-async function until(check) {
-  const end = Date.now() + 20000;
-  do {
-    const result = await check();
-    if (result) return result;
-    await delay(100);
-  } while (Date.now() < end);
-  throw Error('Timed out waiting for native state');
+// WebView2 may expose the protocol without publishing DevToolsActivePort
+// under the requested profile. Use an OS-assigned loopback port per launch.
+export async function loopbackPort() {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+  return port;
 }
 
-async function attach(profile, child) {
-  const endpoint = await until(async () => {
+export async function attach(port, child) {
+  const base = 'http://127.0.0.1:' + port;
+  const end = Date.now() + 20000;
+  do {
     assert.equal(child.exitCode, null, 'Installed application exited early');
-    for (const directory of [join(profile, 'EBWebView'), profile]) {
-      const file = join(directory, 'DevToolsActivePort');
-      const data = await readFile(file, 'utf8').catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
+    const response = await fetch(base + '/json/version', {
+      signal: AbortSignal.timeout(1000),
+      redirect: 'error',
+    }).catch(() => null);
+    if (response?.ok) {
+      const { webSocketDebuggerUrl } = await response.json();
+      const endpoint = new URL(webSocketDebuggerUrl);
+      assert.equal(endpoint.protocol, 'ws:');
+      assert.equal(endpoint.port, String(port));
+      assert.match(endpoint.pathname, /^\/devtools\/browser\/[\w-]+$/);
+      return connect({
+        browserWSEndpoint: 'ws://127.0.0.1:' + port + endpoint.pathname,
+        defaultViewport: null,
+        protocolTimeout: 30000,
       });
-      const match = data
-        ?.trim()
-        .match(/^(\d+)\r?\n(\/devtools\/browser\/[\w-]+)$/);
-      if (match) return 'ws://127.0.0.1:' + match[1] + match[2];
     }
-  });
-  return connect({
-    browserWSEndpoint: endpoint,
-    defaultViewport: null,
-    protocolTimeout: 30000,
-  });
+    await delay(100);
+  } while (Date.now() < end);
+  throw Error('WebView2 did not expose its loopback browser endpoint');
 }
 
 async function ctrl(page, key) {
@@ -358,6 +367,8 @@ if (import.meta.main) {
       );
     }
     async function launch(profile, check) {
+      const port = await loopbackPort();
+      record.step = 'start installed WebView2';
       const child = spawn(application, [path], {
         stdio: 'ignore',
         windowsHide: true,
@@ -367,19 +378,23 @@ if (import.meta.main) {
           APPDATA: root,
           WEBVIEW2_USER_DATA_FOLDER: profile,
           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-            '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1',
+            '--remote-debugging-port=' +
+            port +
+            ' --remote-debugging-address=127.0.0.1',
           ...(probe ? { GLITCHPAD_LIFECYCLE_PROBE_DIR: root } : {}),
         },
       });
       await once(child, 'spawn');
       let browser;
       try {
-        browser = await attach(profile, child);
+        browser = await attach(port, child);
+        record.step = 'find installed application target';
         const target = await browser.waitForTarget(
           (t) =>
             ['page', 'webview'].includes(t.type()) &&
             /^https?:\/\/tauri\.localhost\//.test(t.url()),
         );
+        record.step = 'verify installed application identity';
         const page = await target.asPage();
         page.setDefaultTimeout(20000);
         receipt.browser = await browser.version();

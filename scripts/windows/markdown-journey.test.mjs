@@ -1,6 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pasteShape, verifyParagraph } from './markdown-journey.mjs';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import {
+  attach,
+  loopbackPort,
+  pasteShape,
+  verifyParagraph,
+} from './markdown-journey.mjs';
+
+test('rejects a browser endpoint on a different port without attaching', async () => {
+  const port = await loopbackPort();
+  const server = createServer((req, res) => {
+    assert.equal(req.url, '/json/version');
+    res.end(
+      JSON.stringify({
+        webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/browser/other',
+      }),
+    );
+  });
+  server.listen(port, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    await assert.rejects(attach(port, { exitCode: null }), {
+      code: 'ERR_ASSERTION',
+    });
+  } finally {
+    server.close();
+  }
+});
 
 test('both 2 MiB clipboard shapes require the exact updated preview', () => {
   for (const width of [8, 64]) {

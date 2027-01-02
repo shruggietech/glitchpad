@@ -17,3 +17,7 @@ The initial workspace run exposed a stale conformance assertion requiring Undo a
 The final frontend suite passed 807 tests in 96 files. All 12 Markdown browser profiles passed on the production build, including narrow, landscape and enlarged text. The installed journey also checks a fresh reopen after the last-line edit. Its receipt records a result per case. See the PR for the tested commit, platform runs and any later corrections.
 
 Reviewed seven requirements, 24 acceptance items, three implementation tracks and eight constitutional principles. The remaining evidence item T010 requires a Windows 11 x64 client. Keep the issue references open for any missing native observations. No release action is part of this slice.
+
+## Hosted validation
+
+On the first candidate the Windows Server 2025 host reported WebView2 158.0.4370.61. No journey reached the application because the test controller could not locate the automatic port file. The controller now supplies an OS-assigned loopback port to its isolated process and checks the browser endpoint before connecting. A local headless Chromium session verified the connection and page readback. The hosted run remains authoritative for WebView2.

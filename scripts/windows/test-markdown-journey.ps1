@@ -29,6 +29,23 @@ function Wait-MarkdownSource {
     Wait-NamedElement $sessionProcess 'fixture.md text editor' 20 | Out-Null
     Wait-NamedButton $sessionProcess 'Read rendered document' | Out-Null
 }
+# A completed clipboard or file write can precede the menu's focus handoff.
+# Wait for the actual keyboard owner before sending the next shortcut.
+function Wait-MarkdownToolsReturn {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $window = Get-WindowRoot $sessionProcess
+        if ($window -and !(Find-DocumentToolsMenu $window)) {
+            $trigger = Wait-NamedButton $sessionProcess 'Document tools'
+            if ($trigger.Current.IsEnabled -and !$trigger.Current.IsOffscreen -and $trigger.Current.HasKeyboardFocus) {
+                Wait-ApplicationForeground $sessionProcess
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.Elapsed.TotalSeconds -lt 10)
+    throw 'Document tools did not regain keyboard focus.'
+}
 function Assert-MarkdownBytes([string] $Content) {
     Wait-FileText $fixture $Content 20
     $digest = (Get-FileHash -LiteralPath $fixture).Hash
@@ -125,9 +142,12 @@ foreach ($width in @(8,64)) {
             $row.step = 'Ctrl+E preview'
             Send-MarkdownKeys '^e'
             Assert-MarkdownPreview $expected
-            $row.step = 'dirty close'
+            $row.step = 'await Copy dismissal'
+            Wait-MarkdownToolsReturn
+            $row.step = 'Ctrl+E back to source'
             Send-MarkdownKeys '^e'
             Wait-MarkdownSource
+            $row.step = 'dirty close'
             Send-MarkdownKeys '^w'
             Select-MarkdownButton 'Cancel'
             Wait-MarkdownSource
@@ -137,7 +157,7 @@ foreach ($width in @(8,64)) {
             Invoke-DocumentCommand $sessionProcess 'Save' 'Ctrl+S'
             Assert-MarkdownBytes $expected
             $row.step = 'clean close'
-            Wait-NamedButton $sessionProcess 'Document tools' | Out-Null
+            Wait-MarkdownToolsReturn
             Send-MarkdownKeys '^w'
             Wait-WindowText $sessionProcess 'No document is open'
             $row.clean_close = 'closed'

@@ -880,6 +880,41 @@ describe('Markdown surface', () => {
     });
   });
 
+  it('keeps a later reading position until another explicit search navigation', async () => {
+    render(
+      <App
+        sessions={[
+          markdownSession('# Heading\n\nFind the needle here.\n\nLast line'),
+        ]}
+      />,
+    );
+    await screen.findByRole('heading');
+    const article = screen.getByRole('article');
+    const paragraph = screen.getByText('Find the needle here.');
+    vi.spyOn(paragraph, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 500 - article.scrollTop, 100, 0),
+    );
+    invokeMenu('Search');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Find rendered text' }),
+      {
+        target: { value: 'needle' },
+      },
+    );
+    await waitFor(() => expect(article.scrollTop).toBe(500));
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    article.scrollTop = 127;
+    fireEvent.scroll(article);
+    invokeMenu('Edit');
+    await screen.findByRole('textbox', { name: 'test.md text editor' });
+    invokeMenu('Read');
+    await waitFor(() => expect(article).toHaveFocus());
+    expect(paragraph).toHaveClass('markdown-search-match');
+    expect(article.scrollTop).toBe(127);
+    fireEvent.keyDown(article, { key: 'F3' });
+    await waitFor(() => expect(article.scrollTop).toBe(500));
+  });
+
   it.each([0, 4])(
     'keeps a newer source selection of length %i after a search and Read',
     async (length) => {

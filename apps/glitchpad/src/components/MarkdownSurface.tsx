@@ -520,6 +520,7 @@ export const MarkdownSurface = forwardRef<
     index: number;
   } | null>(null);
   const jumpOnEdit = useRef(false);
+  const scrolledNavigation = useRef<typeof navigation>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [sourceSelection, setSourceSelection] = useState<SourceRange | null>(
     null,
@@ -794,11 +795,20 @@ export const MarkdownSurface = forwardRef<
     activeMatch === null ? null : (matches[activeMatch] ?? null);
 
   useEffect(() => {
-    if (!activeHit || mode !== 'rendered') return;
+    // Keep the highlight, but consume each scroll request once. Even a
+    // wrapping search for the same occurrence creates a new navigation.
+    if (
+      !activeHit ||
+      mode !== 'rendered' ||
+      scrolledNavigation.current === navigation
+    )
+      return;
     const content = renderedContentRef.current;
     const target = content?.querySelector<HTMLElement>(
       `[data-markdown-node="${activeHit.node_id}"]`,
     );
+    if (!target) return;
+    scrolledNavigation.current = navigation;
     scrollWithinArticle(content, target, true);
   }, [activeHit, mode, navigation]);
 

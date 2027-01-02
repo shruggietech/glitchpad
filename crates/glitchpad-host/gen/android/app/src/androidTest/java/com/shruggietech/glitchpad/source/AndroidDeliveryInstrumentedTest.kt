@@ -1868,6 +1868,7 @@ class AndroidDeliveryInstrumentedTest {
     waitForCondition(scenario, "document.querySelector('[aria-label=\"Rendered search results\"]').textContent==='1 of 2'", "rendered search must announce actual matches")
     clickControl(scenario, "Next")
     waitForCondition(scenario, "document.querySelector('[aria-label=\"Rendered search results\"]').textContent==='2 of 2'", "Next must move to the embedded-diagram match")
+    waitForCondition(scenario, "(()=>{const article=document.querySelector('.markdown-rendered-mode:not([hidden]) .markdown-document');const hit=article&&article.querySelector('.embedded-mermaid.markdown-search-match');if(!hit)return false;const view=article.getBoundingClientRect();const box=hit.getBoundingClientRect();return box.top<view.bottom&&box.bottom>view.top;})()", "the active embedded diagram must be visible in the article")
     clickControl(scenario, "Previous")
     waitForCondition(scenario, "document.querySelector('[aria-label=\"Rendered search results\"]').textContent==='1 of 2'", "Previous must restore the paragraph match")
     clickControl(scenario, "Close search")
@@ -1907,12 +1908,13 @@ class AndroidDeliveryInstrumentedTest {
     assertEquals("true",evaluate(scenario,"(()=>{const n=Array.from(document.querySelectorAll('.markdown-document input[type=checkbox]'));return n.length===2&&n.every(c=>c.disabled&&c.readOnly)&&n.some(c=>c.checked)&&n.some(c=>!c.checked);})()"))
     observeVisibleTaskControls(scenario,"markdown")
     verifyS047DiagramRoutes(scenario, ".embedded-mermaid .diagram-canvas", false)
-    clickControl(scenario, "View source", ".embedded-mermaid button")
-    waitForCondition(scenario, "!!document.querySelector('.cm-editor')", "embedded source action must open actual source")
+    val localSource = ".markdown-rendered-mode:not([hidden]) .embedded-mermaid-source"
+    clickControl(scenario, "View source for diagram 1", ".embedded-mermaid button")
+    waitForCondition(scenario, "!!document.querySelector('$localSource')&&!document.querySelector('.markdown-source-mode:not([hidden])')", "diagram source must open within the article")
+    assertEquals("flowchart TB\nCats --> Dogs", stringValue(evaluate(scenario, "document.querySelector('$localSource').textContent")))
     assertEquals(String(bytes, Charsets.UTF_8), sourceEditorText(scenario))
-    val embeddedRange = JSONObject(evaluate(scenario, "(()=>{const n=document.querySelector('.cm-editor');return {from:Number(n.getAttribute('data-editor-selection-from')),to:Number(n.getAttribute('data-editor-selection-to'))};})()"))
-    assertEquals("\u0060\u0060\u0060mermaid\nflowchart TB\nCats --> Dogs\n\u0060\u0060\u0060", String(bytes, Charsets.UTF_8).substring(embeddedRange.getInt("from"), embeddedRange.getInt("to")).trimEnd())
-    menuAction(scenario, "Read")
+    clickControl(scenario, "Return to diagram 1", ".embedded-mermaid button")
+    waitForCondition(scenario, "!document.querySelector('$localSource')&&!!document.querySelector('.embedded-mermaid-preview:not([inert]) .diagram-canvas[data-preview-ready=true]')", "returning locally must restore the diagram")
     menuAction(scenario, "File information")
     tapNativeControlOnce(scenario, "Copy File name")
     waitForBodyText(scenario, "File name copied")
@@ -1975,9 +1977,16 @@ class AndroidDeliveryInstrumentedTest {
       val uri=grant(documentUri(name));val source=String(readBytes(uri),Charsets.UTF_8)
       openFromAddDocument(scenario,uri)
       waitForBodyText(scenario,"The Mermaid source is malformed. Source remains available.")
-      if (!name.endsWith(".mmd")) clickControl(scenario,"View source",".embedded-mermaid button")
-      waitForCondition(scenario,"!!document.querySelector('.cm-content[contenteditable=false]')","standalone automatic or embedded explicit malformed-diagram fallback must expose exact read-only source")
-      assertEquals(source,sourceEditorText(scenario))
+      if (name.endsWith(".mmd")) {
+        waitForCondition(scenario,"!!document.querySelector('.cm-content[contenteditable=false]')","standalone malformed diagram must expose exact read-only source")
+        assertEquals(source,sourceEditorText(scenario))
+      } else {
+        clickControl(scenario, "View source for diagram 1", ".embedded-mermaid button")
+        waitForCondition(scenario, "!!document.querySelector('$localSource')&&!!document.querySelector('.embedded-mermaid-fallback[role=alert]')", "malformed embedded diagram must retain its diagnostic during source inspection")
+        assertEquals("flowchart TB\nA -->", stringValue(evaluate(scenario, "document.querySelector('$localSource').textContent")))
+        clickControl(scenario, "Return to diagram 1", ".embedded-mermaid button")
+        assertTrue("diagram inspection must preserve the parent document", source == String(readBytes(uri), Charsets.UTF_8))
+      }
     }
   }
 

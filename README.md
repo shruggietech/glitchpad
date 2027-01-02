@@ -44,6 +44,10 @@ Capability claims are promoted from planned to implemented only after their spec
 
 Platform support is evidence-based. A platform becomes supported for a release only when its build, smoke-test, packaging, and documentation gates pass for that release.
 
+## Markdown in development builds
+
+Choose **Edit** to work on the document or **Read** to return to the preview. Ctrl+E (Cmd+E on macOS) switches views. Read-only documents offer **View source**. Files above 16 MiB open without a live preview. Use **View source** inside an individual diagram to inspect its definition in place, then choose **Return to diagram**. A search hit in a diagram highlights the figure and marks the match in its local source.
+
 ## Android document tasks
 
 Use Add document for New Markdown, New text file or Open file. New drafts are editable local documents. Save selects a destination; read-only sources offer Edit a copy, and providers without truthful replacement support use Save As. Cancellation or a failed write keeps the draft dirty. Complete text, including its final newline, is retained by bounded process recovery without inventing a source grant.

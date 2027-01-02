@@ -1714,6 +1714,30 @@ button:focus-visible,
 .app-shell[data-compact='true'] .shell-chrome {
   gap: 0;
 }
+.document-mode-action svg,
+.document-tools-trigger svg {
+  display: none;
+}
+@media (max-width: 460px) {
+  .app-shell[data-compact='true'] .application-menu-shell {
+    gap: 0;
+  }
+  .application-menu-shell[data-mode-action] .document-tools-trigger,
+  .application-menu-shell[data-mode-action] .document-mode-action {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    padding: 0;
+  }
+  .application-menu-shell[data-mode-action] .document-tools-trigger span,
+  .application-menu-shell[data-mode-action] .document-mode-action span {
+    display: none;
+  }
+  .application-menu-shell[data-mode-action] .document-tools-trigger svg,
+  .application-menu-shell[data-mode-action] .document-mode-action svg {
+    display: block;
+  }
+}
 @media (max-height: 400px) {
   .task-surface-heading {
     padding: 0.125rem 0.5rem;
@@ -1726,6 +1750,7 @@ button:focus-visible,
 .application-menu-shell {
   gap: 0.25rem;
 }
+.document-mode-action,
 .document-primary-action {
   min-height: 48px;
   min-width: 48px;

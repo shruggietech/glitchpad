@@ -122,6 +122,7 @@ import {
 } from './domain/android-delivery-gateway';
 import {
   consumeDesktopMarkdownFailureProbe,
+  DesktopTextDecodingError,
   nativeDesktopDeliveryAvailable,
   nativeDesktopDeliveryGateway,
   reportDesktopDeviceScaleProbe,
@@ -212,10 +213,8 @@ export function App({
     text: string;
     contextual: boolean;
     announce?: boolean;
+    readTarget?: { id: string; revision: number };
   }>({ text: '', contextual: false });
-  const commandStatus = commandFeedback.text;
-  const commandStatusVisible =
-    Boolean(commandStatus) && !commandFeedback.contextual;
   const setCommandStatus = useCallback(
     (text: string) => setCommandFeedback({ text, contextual: false }),
     [],
@@ -300,6 +299,24 @@ export function App({
   const recoveryCandidate = recovery.candidates[0] ?? null;
   const activeSession =
     state.sessions.find(({ id }) => id === state.activeId) ?? null;
+  const readTarget = commandFeedback.readTarget;
+  const preview = activeSession?.markdown_document;
+  const commandStatus = !readTarget
+    ? commandFeedback.text
+    : activeSession?.id !== readTarget.id ||
+        activeSession.revision !== readTarget.revision ||
+        preview?.mode !== 'rendered'
+      ? ''
+      : preview.render_status === 'failed' ||
+          preview.render_status === 'limited'
+        ? 'Preview unavailable. View source to continue.'
+        : preview.render_revision === activeSession.revision &&
+            (preview.render_status === 'ready' ||
+              preview.render_status === 'empty')
+          ? 'Completed Read.'
+          : 'Rendering preview…';
+  const commandStatusVisible =
+    Boolean(commandStatus) && !commandFeedback.contextual;
   const selectedMetadataGateway = useMemo(
     () =>
       metadataGateway === undefined
@@ -439,14 +456,16 @@ export function App({
             }
             dispatch({ type: 'open', session });
           }
-        } catch {
+        } catch (error) {
           recordFailure('source', 'read', 'source_read_failed');
           if (result.source)
             void selectedDesktopDeliveryGateway
               .close(result.source.source_id)
               .catch(() => undefined);
           setDeliveryError(
-            'The delivered file could not be decoded safely. Check that it is readable UTF-8 or UTF-16 text.',
+            error instanceof DesktopTextDecodingError
+              ? 'The delivered file could not be decoded safely. Check that it is readable UTF-8 or UTF-16 text.'
+              : 'The delivered file could not be read or prepared for display.',
           );
         }
       }
@@ -720,12 +739,15 @@ export function App({
         continue;
       }
       const desiredMode =
-        projection?.presentation_mode ??
-        (session.markdown_document
-          ? session.edit_origin || session.integrity === 'recovery_only'
-            ? session.markdown_document.mode
-            : persistence.preferences.markdown_default_mode
-          : null);
+        session.markdown_document &&
+        session.markdown_document.eligibility !== 'full'
+          ? 'source'
+          : (projection?.presentation_mode ??
+            (session.markdown_document
+              ? session.edit_origin || session.integrity === 'recovery_only'
+                ? session.markdown_document.mode
+                : persistence.preferences.markdown_default_mode
+              : null));
       if (desiredMode !== 'rendered' && desiredMode !== 'source') continue;
       const signature = projection
         ? `${projection.session_key}:${desiredMode}`
@@ -1113,7 +1135,23 @@ export function App({
       result.status === 'performed' &&
       contextualCommandIds.includes(command.id)
     ) {
+      if (command.id === 'edit' && target) {
+        requestAnimationFrame(() => {
+          if (!mountedRef.current || stateRef.current.activeId !== target.id)
+            return;
+          const panel = document.getElementById('panel-' + target.id);
+          panel
+            ?.querySelector<HTMLElement>(
+              '.markdown-source-mode:not([hidden]) .cm-content, .mermaid-source-layout:not([hidden]) .cm-content, .markdown-rendered-mode:not([hidden]) article.markdown-document, .mermaid-rendered-mode .diagram-canvas',
+            )
+            ?.focus({ preventScroll: true });
+        });
+      }
       setCommandFeedback({
+        readTarget:
+          command.id === 'edit' && target?.markdown_document?.mode === 'source'
+            ? { id: target.id, revision: target.revision }
+            : undefined,
         text: 'Completed ' + command.label + '.',
         contextual: true,
         announce: command.id === 'edit',
@@ -1494,6 +1532,12 @@ export function App({
               (activeSession?.pdf_document && !canSaveInPlace(activeSession))
                 ? 'save_as'
                 : 'save',
+            e:
+              !event.shiftKey &&
+              !event.altKey &&
+              !(event.ctrlKey && /Mac|iPhone|iPad/.test(navigator.platform))
+                ? 'edit'
+                : undefined,
             c: 'copy',
             f: 'search',
             g: 'go_to_line',

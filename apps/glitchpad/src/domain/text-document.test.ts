@@ -12,6 +12,51 @@ import {
 } from './text-document';
 
 describe('text document round trips', () => {
+  it.each([7, 63])('profiles and reopens 2 MiB of %i-byte lines', (width) => {
+    const rawText = ('A'.repeat(width) + '\n').repeat(
+      (2 * 1024 * 1024) / (width + 1),
+    );
+    const document = createTextDocument({ rawText, displayName: 'paste.md' });
+    expect(document.longest_line_bytes).toBe(width);
+    expect(document.profile.terminal_newline).toBe(true);
+    const edited = applyTextTransaction(document, 1, 1, [
+      { from: 0, to: width, insert: 'longer' + 'Z'.repeat(width) },
+    ]);
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+    const rescanned = applyTextTransaction(edited.document, 2, 2, [
+      { from: 0, to: width + 6, insert: 'B' },
+    ]);
+    expect(rescanned.ok).toBe(true);
+    if (!rescanned.ok) return;
+    expect(rescanned.document.longest_line_bytes).toBe(width);
+    const saved = serializeTextDocument(rescanned.document, 3, 3);
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    const reopened = createTextDocument({
+      rawText: new TextDecoder('utf-8', { fatal: true }).decode(
+        saved.payload.bytes,
+      ),
+      displayName: 'paste.md',
+    });
+    expect(reopened.raw_text).toBe('B' + rawText.slice(width));
+  });
+
+  it.each(['\r', '\n', '\r\n'])(
+    'profiles UTF-8 bytes across %j boundaries',
+    (eol) => {
+      const line = 'aé€😀\ud800';
+      const rawText = [line, 'x', ''].join(eol);
+      const document = createTextDocument({
+        rawText,
+        displayName: 'unicode.txt',
+      });
+      expect(document.longest_line_bytes).toBe(
+        new TextEncoder().encode(line).byteLength,
+      );
+      expect(document.profile.terminal_newline).toBe(true);
+    },
+  );
   it('preserves mixed newlines and terminal newline when editing one span', () => {
     const document = createTextDocument({
       rawText: 'alpha\r\nbeta\ngamma\r',

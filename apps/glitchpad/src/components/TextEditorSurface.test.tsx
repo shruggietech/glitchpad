@@ -19,6 +19,7 @@ import {
   type ShellSession,
 } from '../domain/contracts';
 import { detectLanguage } from '../domain/language';
+import * as textModel from '../domain/text-document';
 import {
   EDITABLE_TEXT_MAX_BYTES,
   createTextDocument,
@@ -176,6 +177,146 @@ describe('TextEditorSurface', () => {
       }),
       2,
     );
+  });
+
+  it.each([7, 63])(
+    'publishes the entire 2 MiB paste of %i-byte lines through undo and redo',
+    (width) => {
+      const onDocumentChange = vi.fn();
+      const session = makeSession();
+      session.source.display_name = 'paste.md';
+      const ref = createRef<TextEditorHandle>();
+      render(
+        <TextEditorSurface
+          ref={ref}
+          session={session}
+          onDocumentChange={onDocumentChange}
+          onLanguageChange={vi.fn()}
+        />,
+      );
+      const view = EditorView.findFromDOM(
+        screen.getByRole('textbox', { name: 'paste.md text editor' }),
+      )!;
+      const insert = ('A'.repeat(width) + '\n').repeat(
+        (2 * 1024 * 1024) / (width + 1),
+      );
+      const expected = session.content + insert;
+      act(() =>
+        view.dispatch({
+          changes: { from: view.state.doc.length, insert },
+          userEvent: 'input.paste',
+        }),
+      );
+      expect(onDocumentChange).toHaveBeenCalledTimes(1);
+      expect(onDocumentChange).toHaveBeenNthCalledWith(
+        1,
+        session.id,
+        1,
+        expect.objectContaining({ raw_text: expected }),
+        2,
+      );
+      expect(view.state.doc.toString()).toBe(expected);
+      act(() => {
+        expect(ref.current!.invoke('undo')).toBe(true);
+      });
+      expect(onDocumentChange).toHaveBeenNthCalledWith(
+        2,
+        session.id,
+        2,
+        expect.objectContaining({ raw_text: session.content }),
+        3,
+      );
+      act(() => {
+        expect(ref.current!.invoke('redo')).toBe(true);
+      });
+      expect(onDocumentChange).toHaveBeenNthCalledWith(
+        3,
+        session.id,
+        3,
+        expect.objectContaining({ raw_text: expected }),
+        4,
+      );
+    },
+    20000,
+  );
+
+  it('commits a batch once and rejects stale transactions before publication', () => {
+    const onDocumentChange = vi.fn();
+    const session = makeSession();
+    render(
+      <TextEditorSurface
+        session={session}
+        onDocumentChange={onDocumentChange}
+        onLanguageChange={vi.fn()}
+      />,
+    );
+    const view = EditorView.findFromDOM(
+      screen.getByRole('textbox', { name: 'editor.ts text editor' }),
+    )!;
+    const stale = view.state.update({ changes: { from: 0, insert: 'old' } });
+    const first = view.state.update({
+      changes: { from: 0, to: 3, insert: 'ab' },
+    });
+    const second = first.state.update({ changes: { from: 1, insert: 'c' } });
+    act(() => view.dispatch([first, second]));
+    expect(onDocumentChange).toHaveBeenCalledWith(
+      session.id,
+      1,
+      expect.objectContaining({ raw_text: 'acb' + session.content.slice(3) }),
+      2,
+    );
+    act(() => view.dispatch(stale));
+    expect(onDocumentChange).toHaveBeenCalledTimes(1);
+    expect(view.state.doc.toString()).toBe('acb' + session.content.slice(3));
+    expect(screen.getByRole('alert')).toHaveTextContent(/edit.*not applied/i);
+  });
+
+  it('rejects a failed paste before it can supersede unsaved changes or undo history', () => {
+    const onDocumentChange = vi.fn();
+    const session = makeSession();
+    const ref = createRef<TextEditorHandle>();
+    render(
+      <TextEditorSurface
+        ref={ref}
+        session={session}
+        onDocumentChange={onDocumentChange}
+        onLanguageChange={vi.fn()}
+      />,
+    );
+    const view = EditorView.findFromDOM(
+      screen.getByRole('textbox', { name: 'editor.ts text editor' }),
+    )!;
+    act(() => view.dispatch({ changes: { from: 0, insert: 'prior' } }));
+    const failure = vi
+      .spyOn(textModel, 'applyTextTransaction')
+      .mockImplementationOnce(() => {
+        throw new RangeError('private content');
+      });
+    try {
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, insert: 'rejected' },
+          userEvent: 'input.paste',
+        }),
+      );
+      expect(view.state.doc.toString()).toBe('prior' + session.content);
+      expect(onDocumentChange).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert')).toHaveTextContent(/edit.*not applied/i);
+      expect(screen.getByRole('alert')).not.toHaveTextContent(/private/);
+    } finally {
+      failure.mockRestore();
+    }
+    act(() => {
+      expect(ref.current!.invoke('undo')).toBe(true);
+    });
+    expect(onDocumentChange).toHaveBeenNthCalledWith(
+      2,
+      session.id,
+      2,
+      expect.objectContaining({ raw_text: session.content }),
+      3,
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('rejects a CodeMirror change that would exceed the editable byte ceiling', () => {

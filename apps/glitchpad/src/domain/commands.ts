@@ -63,22 +63,22 @@ export const commandSetFor = (
     (source.write ||
       Boolean(session.edit_origin) ||
       session.integrity === 'recovery_only');
+  const markdown = session.markdown_document;
   const documentMode =
-    session.markdown_document?.mode ?? session.mermaid_document?.mode;
+    markdown && markdown.eligibility !== 'full'
+      ? 'source'
+      : (markdown?.mode ?? session.mermaid_document?.mode);
   const canToggleSource = Boolean(
-    (session.markdown_document &&
-      (documentMode === 'rendered' ||
-        session.markdown_document.eligibility !== 'source_only')) ||
+    markdown?.eligibility === 'full' ||
     (session.mermaid_document &&
       (documentMode === 'rendered' ||
         session.mermaid_document.render_revision !== null)),
   );
   const hasTextEditor = Boolean(
-    session.text_document &&
-    session.text_document.mode !== 'large_read_only' &&
-    session.text_document.mode !== 'refused' &&
-    (session.renderer.id === 'text' || documentMode === 'source'),
+    session.text_document?.mode === 'editable' &&
+    (!documentMode || documentMode === 'source'),
   );
+  const canEditHere = canEditSource && (!documentMode || hasTextEditor);
   const definitions: Array<[boolean, CommandId, string, string?]> = [
     [hasTextEditor, 'document_details', 'Document details'],
     [
@@ -99,13 +99,13 @@ export const commandSetFor = (
       'Ctrl+G',
     ],
     [
-      canEditSource || Boolean(session.pdf_edits?.cursor),
+      canEditHere || Boolean(session.pdf_edits?.cursor),
       'undo',
       'Undo',
       'Ctrl+Z',
     ],
     [
-      canEditSource ||
+      canEditHere ||
         Boolean(
           session.pdf_edits &&
           session.pdf_edits.cursor + 1 < session.pdf_edits.nodes.length,
@@ -114,12 +114,10 @@ export const commandSetFor = (
       'Redo',
       'Ctrl+Shift+Z',
     ],
-    [canEditSource, 'indent', 'Indent', 'Tab'],
-    [canEditSource, 'outdent', 'Outdent', 'Shift+Tab'],
+    [canEditHere, 'indent', 'Indent', 'Tab'],
+    [canEditHere, 'outdent', 'Outdent', 'Shift+Tab'],
     [
-      Boolean(
-        session.text_document && session.text_document.mode === 'editable',
-      ),
+      hasTextEditor,
       'toggle_wrap',
       editorState?.wrapped === false
         ? 'Wrap lines'
@@ -143,6 +141,10 @@ export const commandSetFor = (
         : canEditSource
           ? 'Edit'
           : 'View source',
+      typeof navigator !== 'undefined' &&
+      /Mac|iPhone|iPad/.test(navigator.platform)
+        ? 'Cmd+E'
+        : 'Ctrl+E',
     ],
     [
       session.pdf_edits

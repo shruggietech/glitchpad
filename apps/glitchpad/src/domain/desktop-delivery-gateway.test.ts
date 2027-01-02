@@ -2,6 +2,7 @@ import type { DesktopSourceSummary } from './contracts';
 import { createDraftSession } from './drafts';
 import { applyTextTransaction } from './text-document';
 import {
+  DesktopTextDecodingError,
   consumeDesktopMarkdownFailureProbe,
   createDesktopDeliveryGateway,
   nativeDesktopDeliveryAvailable,
@@ -195,6 +196,34 @@ test('materializes a bounded path-free native summary', async () => {
     'read_source_range',
     expect.objectContaining({ operationBudget: bytes.length }),
   );
+});
+
+test('only invalid encoded bytes produce a desktop text decoding error', async () => {
+  const gateway = createDesktopDeliveryGateway(
+    (command) => {
+      if (command === 'identify_pdf_source') return Promise.resolve(false);
+      if (command === 'identify_image_source') return Promise.resolve(null);
+      return Promise.resolve({
+        source_id: source.source_id,
+        offset: 0,
+        bytes: Array<number>(bytes.length).fill(255),
+        end_of_source: true,
+      });
+    },
+    () => Promise.resolve(() => undefined),
+  );
+  await expect(gateway.materialize(result)).rejects.toBeInstanceOf(
+    DesktopTextDecodingError,
+  );
+  await expect(
+    gateway.materialize({
+      ...result,
+      source: {
+        ...source,
+        descriptor: { ...source.descriptor, byte_length: -1 },
+      },
+    }),
+  ).rejects.toBeInstanceOf(RangeError);
 });
 
 test('materializes exact TXT content without injecting shell fixtures', async () => {

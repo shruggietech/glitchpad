@@ -1,6 +1,13 @@
 import { isOfficeRenderer } from '../domain/office-format';
 import { Button } from '../../../../brand/web/react/server';
-import { forwardRef, lazy, Suspense, useEffect, useState } from 'react';
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useState,
+} from 'react';
 import {
   reportRecoveryFailure,
   type RecoveryFailureReporter,
@@ -83,6 +90,23 @@ interface DocumentSurfaceProps {
     image: ImageDocumentState,
   ) => void;
 }
+
+// A failed render unmounts the normal command handle. Keep the same source
+// transition available to Tools, the toolbar and the keyboard in the fallback.
+const RecoverySourceAction = forwardRef<
+  TextEditorHandle,
+  { enter: () => void }
+>(function RecoverySourceAction({ enter }, ref) {
+  useImperativeHandle(ref, () => ({
+    invoke(command) {
+      if (command !== 'edit') return false;
+      enter();
+      return true;
+    },
+    selectRange: () => false,
+  }));
+  return <Button onClick={enter}>View source</Button>;
+});
 
 export const DocumentSurface = forwardRef<
   TextEditorHandle,
@@ -184,6 +208,14 @@ export const DocumentSurface = forwardRef<
       source_selection: session.markdown_document?.source_selection ?? null,
     });
   };
+  const focusAfterRecovery = (selector: string) => {
+    requestAnimationFrame(() => {
+      document
+        .getElementById('panel-' + session.id)
+        ?.querySelector<HTMLElement>(selector)
+        ?.focus({ preventScroll: true });
+    });
+  };
   const enterRecoverySource = (reset?: () => void) => {
     setMarkdownRecoveries((current) => {
       const next = new Map(current);
@@ -194,6 +226,7 @@ export const DocumentSurface = forwardRef<
       });
       return next;
     });
+    focusAfterRecovery('.markdown-source-mode .cm-content');
     publishRecoveryMode('source');
     reset?.();
   };
@@ -207,6 +240,7 @@ export const DocumentSurface = forwardRef<
       });
       return next;
     });
+    focusAfterRecovery('.markdown-rendered-mode article');
     publishRecoveryMode('rendered');
     reset?.();
   };
@@ -274,7 +308,7 @@ export const DocumentSurface = forwardRef<
         <MarkdownSurface
           onCommandStateChange={onCommandStateChange}
           onFailure={onFailure}
-          key={`${session.id}:${recoveryAttempt}:${recoveryProbeGeneration}`}
+          key={`${session.id}:${recoveryProbeGeneration}`}
           ref={ref}
           session={session}
           projectionSuppressed={projectionSuppressed}
@@ -283,6 +317,7 @@ export const DocumentSurface = forwardRef<
             lifecycleFailureDocument === currentDocumentKey
           }
           onEnterRecoverySource={() => enterRecoverySource()}
+          onRetryPreview={() => retryMarkdownPreview()}
           onDocumentChange={onDocumentChange}
           onLanguageChange={onLanguageChange}
           onMarkdownChange={onMarkdownChange}
@@ -373,9 +408,10 @@ export const DocumentSurface = forwardRef<
             </div>
             {canRecover && (
               <div className="document-recovery-actions">
-                <Button onClick={() => enterRecoverySource(reset)}>
-                  View source
-                </Button>
+                <RecoverySourceAction
+                  ref={ref}
+                  enter={() => enterRecoverySource(reset)}
+                />
                 <Button
                   variant="secondary"
                   onClick={() => retryMarkdownPreview(reset)}

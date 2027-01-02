@@ -392,6 +392,11 @@ export const LargeTextSurface = forwardRef<
       className="large-text document-tools"
       aria-label={session.source.display_name + ' large text viewer'}
     >
+      {session.markdown_document && (
+        <span className="markdown-size-notice">
+          Live preview is unavailable above 16 MiB. Showing read-only text.
+        </span>
+      )}
       {!toolsOpen && (
         <p
           id="large-text-status"

@@ -9,6 +9,7 @@ import {
 } from './contracts';
 import type { RecoveryTextProfile } from './recovery-gateway';
 import { detectLanguage } from './language';
+import { initialMarkdownState } from './markdown-contract';
 import { createTextDocument } from './text-document';
 
 export type ResolutionDecision = 'save' | 'save_as' | 'discard' | 'cancel';
@@ -136,15 +137,7 @@ export const projectRecoveredSession = ({
     text_document: document,
     edit_origin: 'copy',
     markdown_document: markdown
-      ? {
-          mode: 'source',
-          eligibility: 'full',
-          render_revision: null,
-          render_status: 'idle',
-          printable: false,
-          outline_count: 0,
-          source_selection: null,
-        }
+      ? initialMarkdownState(document.source_bytes, 'source')
       : null,
   };
 };

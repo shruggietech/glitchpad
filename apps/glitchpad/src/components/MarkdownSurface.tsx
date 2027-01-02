@@ -9,6 +9,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,10 +31,12 @@ import type {
 import {
   MARKDOWN_SANITIZER_VERSION,
   findRenderedMatches,
+  initialMarkdownState,
   markdownEligibility,
   type LinkCandidate,
   type MarkdownRenderResult,
   type ResourceCandidate,
+  type RenderedSearchMatch,
   type SafeRenderedNode,
   type SourceRange,
 } from '../domain/markdown-contract';
@@ -63,6 +66,7 @@ interface MarkdownSurfaceProps {
   recoveryAttempt?: number;
   lifecycleFailureProbe?: boolean;
   onEnterRecoverySource?: () => void;
+  onRetryPreview?: () => void;
   onDocumentChange: (
     id: string,
     expectedRevision: number,
@@ -105,11 +109,10 @@ const scrollWithinArticle = (
 interface SafeTreeProps {
   node: SafeRenderedNode;
   session: ShellSession;
-  activeNodeId: string | null;
+  activeHit: RenderedSearchMatch | null;
   onLink: (candidate: LinkCandidate, trigger: HTMLElement) => void;
   onLocalLink: (candidate: LinkCandidate) => void;
   localAssetGateway: MarkdownLocalAssetGateway;
-  onMermaidSource: (range: SourceRange | null) => void;
   onFragmentNavigation?: (nodeId: string, found: boolean) => void;
   unavailableFragmentId?: string | null;
 }
@@ -190,11 +193,10 @@ const activateOnKeyboard = (
 function SafeTree({
   node,
   session,
-  activeNodeId,
+  activeHit,
   onLink,
   onLocalLink,
   localAssetGateway,
-  onMermaidSource,
   onFragmentNavigation,
   unavailableFragmentId,
 }: SafeTreeProps): ReactNode {
@@ -205,11 +207,10 @@ function SafeTree({
         key={child.id}
         node={child}
         session={session}
-        activeNodeId={activeNodeId}
+        activeHit={activeHit}
         onLink={onLink}
         onLocalLink={onLocalLink}
         localAssetGateway={localAssetGateway}
-        onMermaidSource={onMermaidSource}
         onFragmentNavigation={onFragmentNavigation}
         unavailableFragmentId={unavailableFragmentId}
       />
@@ -227,9 +228,11 @@ function SafeTree({
   if (node.type === 'element' && node.mermaid) {
     return (
       <EmbeddedMermaidSurface
+        key={`${node.mermaid.owner_id}:${node.mermaid.parent_revision}`}
         block={node.mermaid}
         documentName={session.source.display_name}
-        onViewSource={() => onMermaidSource(node.source_range)}
+        nodeId={node.id}
+        match={activeHit?.node_id === node.id ? activeHit : null}
       />
     );
   }
@@ -254,11 +257,10 @@ function SafeTree({
         key={child.id}
         node={child}
         session={session}
-        activeNodeId={activeNodeId}
+        activeHit={activeHit}
         onLink={onLink}
         onLocalLink={onLocalLink}
         localAssetGateway={localAssetGateway}
-        onMermaidSource={onMermaidSource}
         onFragmentNavigation={onFragmentNavigation}
         unavailableFragmentId={unavailableFragmentId}
       />
@@ -392,7 +394,7 @@ function SafeTree({
     className:
       [
         safeClassName(node.properties.className),
-        activeNodeId === node.id ? 'markdown-search-match' : undefined,
+        activeHit?.node_id === node.id ? 'markdown-search-match' : undefined,
       ]
         .filter(Boolean)
         .join(' ') || undefined,
@@ -439,20 +441,9 @@ function SafeTree({
   return createElement(node.tag_name, properties, children);
 }
 
-const initialMarkdownState = (session: ShellSession): MarkdownDocumentState => {
-  const eligibility = markdownEligibility(
-    session.text_document?.source_bytes ?? 0,
-  );
-  return {
-    mode: eligibility === 'full' ? 'rendered' : 'source',
-    eligibility,
-    render_revision: null,
-    render_status: eligibility === 'full' ? 'idle' : 'limited',
-    printable: false,
-    outline_count: 0,
-    source_selection: null,
-  };
-};
+// The same text object survives tab switches. An edit or reopen gets a fresh
+// object and cannot inherit a stale pixel position.
+const readingPositions = new WeakMap<TextDocumentState, number>();
 
 export const MarkdownSurface = forwardRef<
   TextEditorHandle,
@@ -465,6 +456,7 @@ export const MarkdownSurface = forwardRef<
     recoveryAttempt = 0,
     lifecycleFailureProbe = false,
     onEnterRecoverySource,
+    onRetryPreview,
     onDocumentChange,
     onLanguageChange,
     onMarkdownChange,
@@ -499,7 +491,8 @@ export const MarkdownSurface = forwardRef<
   const linkTriggerRef = useRef<HTMLElement | null>(null);
   const outlineTargetRef = useRef<HTMLElement | null>(null);
   const projectedMode =
-    session.markdown_document?.mode ?? initialMarkdownState(session).mode;
+    session.markdown_document?.mode ??
+    initialMarkdownState(session.text_document?.source_bytes ?? 0).mode;
   const [modeState, setModeState] = useState(() => ({
     sessionId: session.id,
     projectedMode,
@@ -519,7 +512,15 @@ export const MarkdownSurface = forwardRef<
   const linkOperation = useRef(0);
   const linkPending = useRef(false);
   const [query, setQuery] = useState('');
-  const [activeMatch, setActiveMatch] = useState<number | null>(null);
+  // A retained query is not a request to move the caret. Only a user-directed
+  // search on this revision can arm the next transition into the editor.
+  const [navigation, setNavigation] = useState<{
+    sessionId: string;
+    revision: number;
+    index: number;
+  } | null>(null);
+  const jumpOnEdit = useRef(false);
+  const scrolledNavigation = useRef<typeof navigation>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [sourceSelection, setSourceSelection] = useState<SourceRange | null>(
     null,
@@ -538,12 +539,14 @@ export const MarkdownSurface = forwardRef<
     fragmentNotice.revision === session.revision
       ? fragmentNotice.nodeId
       : null;
-  const fragmentNavigation = (nodeId: string, found: boolean) =>
+  const fragmentNavigation = (nodeId: string, found: boolean) => {
+    if (found) setNavigation(null);
     setFragmentNotice(
       found
         ? null
         : { sessionId: session.id, revision: session.revision, nodeId },
     );
+  };
   const modeRef = useRef(projectedMode);
   const sourceSelectionRef = useRef(sourceSelection);
   const selectionPending = useRef(false);
@@ -562,7 +565,10 @@ export const MarkdownSurface = forwardRef<
     modeState.projectedMode === projectedMode
       ? modeState.localMode
       : projectedMode;
-  const mode = projectionSuppressed ? 'source' : synchronizedMode;
+  const mode =
+    projectionSuppressed || eligibility !== 'full'
+      ? 'source'
+      : synchronizedMode;
   modeRef.current = mode;
   useEffect(() => {
     if (mode === 'source') {
@@ -603,6 +609,7 @@ export const MarkdownSurface = forwardRef<
 
   useEffect(() => {
     const generation = ++renderGeneration.current;
+    if (projectionSuppressed) return;
     if (eligibility !== 'full') {
       client.suspend();
       setStatus('limited');
@@ -732,6 +739,7 @@ export const MarkdownSurface = forwardRef<
   }, [
     client,
     eligibility,
+    projectionSuppressed,
     recoveryAttempt,
     session.id,
     session.revision,
@@ -753,35 +761,56 @@ export const MarkdownSurface = forwardRef<
   useEffect(() => {
     if (mode !== 'source' || !sourceSelection || !selectionPending.current)
       return;
-    const timer = setTimeout(() => {
-      if (modeRef.current !== 'source' || !selectionPending.current) return;
-      selectionPending.current = false;
-      editorRef.current?.selectRange(
-        sourceSelection.start_offset,
-        sourceSelection.end_offset,
-      );
-    });
-    return () => clearTimeout(timer);
+    // The mounted editor is ready by this effect. Deferring the jump would
+    // allow a newer keystroke or pointer selection to race the old request.
+    selectionPending.current = false;
+    editorRef.current?.selectRange(
+      sourceSelection.start_offset,
+      sourceSelection.end_offset,
+    );
   }, [mode, sourceSelection]);
+
+  useLayoutEffect(() => {
+    const article = renderedContentRef.current;
+    const position = readingPositions.get(textDocument);
+    if (
+      article &&
+      mode === 'rendered' &&
+      currentResult?.tree &&
+      position !== undefined
+    )
+      article.scrollTop = position;
+  }, [mode, currentResult, textDocument]);
 
   const matches = useMemo(
     () => findRenderedMatches(currentResult?.search_text ?? [], query),
     [query, currentResult?.search_text],
   );
-  const activeNodeId =
-    activeMatch === null ? null : (matches[activeMatch]?.node_id ?? null);
+  const activeMatch =
+    navigation?.sessionId === session.id &&
+    navigation.revision === session.revision
+      ? navigation.index
+      : null;
+  const activeHit =
+    activeMatch === null ? null : (matches[activeMatch] ?? null);
 
   useEffect(() => {
-    setActiveMatch(matches.length > 0 ? 0 : null);
-  }, [matches]);
-
-  useEffect(() => {
-    if (!activeNodeId) return;
-    const target = document.querySelector<HTMLElement>(
-      `[data-markdown-node="${activeNodeId}"]`,
+    // Keep the highlight, but consume each scroll request once. Even a
+    // wrapping search for the same occurrence creates a new navigation.
+    if (
+      !activeHit ||
+      mode !== 'rendered' ||
+      scrolledNavigation.current === navigation
+    )
+      return;
+    const content = renderedContentRef.current;
+    const target = content?.querySelector<HTMLElement>(
+      `[data-markdown-node="${activeHit.node_id}"]`,
     );
-    scrollWithinArticle(renderedContentRef.current, target, true);
-  }, [activeNodeId]);
+    if (!target) return;
+    scrolledNavigation.current = navigation;
+    scrollWithinArticle(content, target, true);
+  }, [activeHit, mode, navigation]);
 
   const publishMode = (
     nextMode: 'rendered' | 'source',
@@ -808,29 +837,22 @@ export const MarkdownSurface = forwardRef<
   };
 
   const enterSourceMode = () => {
-    const nextSelection =
-      activeMatch === null
-        ? sourceSelection
-        : (matches[activeMatch]?.source_range ?? sourceSelection);
-    selectionPending.current = activeMatch !== null;
-    setSourceSelection(nextSelection);
-    publishMode('source', nextSelection);
+    const range = jumpOnEdit.current ? activeHit?.source_range : null;
+    jumpOnEdit.current = false;
+    selectionPending.current = Boolean(range);
+    setSourceSelection(range ?? null);
+    publishMode('source', range ?? null);
   };
 
-  const enterMermaidSource = (range: SourceRange | null) => {
-    selectionPending.current = mode !== 'source';
-    if (mode === 'source' && range)
-      editorRef.current?.selectRange(range.start_offset, range.end_offset);
-    setSourceSelection(range);
-    publishMode('source', range);
+  const navigateToMatch = (index: number) => {
+    jumpOnEdit.current = true;
+    setNavigation({ sessionId: session.id, revision: session.revision, index });
   };
 
   const moveMatch = (offset: -1 | 1): boolean => {
     if (matches.length === 0) return false;
-    setActiveMatch((current) => {
-      const index = current ?? (offset > 0 ? -1 : 0);
-      return (index + offset + matches.length) % matches.length;
-    });
+    const index = activeMatch ?? (offset > 0 ? -1 : 0);
+    navigateToMatch((index + offset + matches.length) % matches.length);
     return true;
   };
 
@@ -846,9 +868,22 @@ export const MarkdownSurface = forwardRef<
         window.print();
         return true;
       }
+      if (command === 'go_to_line') {
+        jumpOnEdit.current = false;
+        selectionPending.current = false;
+        setNavigation(null);
+        setSourceSelection(null);
+      }
       if (mode === 'source') {
         if (command === 'edit' && eligibility === 'full') {
-          publishMode('rendered');
+          if (
+            (projectionSuppressed ||
+              status === 'failed' ||
+              status === 'limited') &&
+            onRetryPreview
+          )
+            onRetryPreview();
+          else publishMode('rendered');
           return true;
         }
         return editorRef.current?.invoke(command, opener) ?? false;
@@ -868,7 +903,7 @@ export const MarkdownSurface = forwardRef<
         return true;
       }
       if (command === 'go_to_line') {
-        publishMode('source');
+        publishMode('source', null);
         const expected = sourceActionGeneration.current;
         return new Promise<boolean>((resolve) =>
           requestAnimationFrame(() => {
@@ -937,20 +972,24 @@ export const MarkdownSurface = forwardRef<
       return false;
     },
     selectRange(from, to) {
+      jumpOnEdit.current = false;
+      setNavigation(null);
       selectionPending.current = mode !== 'source';
       if (mode === 'source') editorRef.current?.selectRange(from, to);
-      setSourceSelection({
+      const range = {
         start_offset: from,
         end_offset: to,
         start_line: 1,
         end_line: 1,
-      });
-      publishMode('source');
+      };
+      setSourceSelection(range);
+      publishMode('source', range);
       return true;
     },
   }));
 
   const selectHeading = (range: SourceRange | null, nodeId: string) => {
+    setNavigation(null);
     setSourceSelection(range);
     const target =
       renderedContentRef.current?.querySelector<HTMLElement>(
@@ -998,7 +1037,7 @@ export const MarkdownSurface = forwardRef<
       hidden={mode !== 'source' && eligibility === 'full'}
     >
       {eligibility !== 'full' && (
-        <span className="visually-hidden" role="status">
+        <span className="markdown-size-notice" role="status">
           Live preview is unavailable above 16 MiB.
         </span>
       )}
@@ -1018,11 +1057,10 @@ export const MarkdownSurface = forwardRef<
           <SafeTree
             node={currentResult.tree}
             session={session}
-            activeNodeId={null}
+            activeHit={null}
             onLink={beginLink}
             onLocalLink={openLocalLink}
             localAssetGateway={localAssetGateway}
-            onMermaidSource={enterMermaidSource}
           />
         </article>
       )}
@@ -1092,7 +1130,10 @@ export const MarkdownSurface = forwardRef<
                   data-task-initial-focus
                   autoFocus
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    navigateToMatch(0);
+                  }}
                 />
               </label>
               <span
@@ -1104,7 +1145,11 @@ export const MarkdownSurface = forwardRef<
                   ? 'Enter search text'
                   : matches.length === 0
                     ? 'No matches'
-                    : `${(activeMatch ?? 0) + 1} of ${matches.length}`}
+                    : activeMatch === null
+                      ? matches.length === 1
+                        ? '1 match'
+                        : `${matches.length} matches`
+                      : `${activeMatch + 1} of ${matches.length}`}
               </span>
               <button
                 type="button"
@@ -1127,6 +1172,13 @@ export const MarkdownSurface = forwardRef<
           </TaskSurface>
           <article
             ref={renderedContentRef}
+            onScroll={(event) => {
+              if (mode === 'rendered' && currentResult?.tree)
+                readingPositions.set(
+                  textDocument,
+                  event.currentTarget.scrollTop,
+                );
+            }}
             tabIndex={-1}
             className="markdown-document"
             aria-busy={status === 'scheduled'}
@@ -1143,11 +1195,10 @@ export const MarkdownSurface = forwardRef<
               <SafeTree
                 node={currentResult.tree}
                 session={session}
-                activeNodeId={activeNodeId}
+                activeHit={activeHit}
                 onLink={beginLink}
                 onLocalLink={openLocalLink}
                 localAssetGateway={localAssetGateway}
-                onMermaidSource={enterMermaidSource}
                 onFragmentNavigation={fragmentNavigation}
                 unavailableFragmentId={unavailableFragmentId}
               />

@@ -1,3 +1,5 @@
+import type { MarkdownDocumentState, MarkdownViewMode } from './contracts';
+
 export const MARKDOWN_SANITIZER_VERSION = 2 as const;
 export const MARKDOWN_RENDER_MAX_BYTES = 16 * 1024 * 1024;
 export const MARKDOWN_SEARCH_MAX_MATCHES = 1_000;
@@ -140,6 +142,22 @@ export const markdownEligibility = (
   if (sourceBytes <= 32 * 1024 * 1024) return 'source_only';
   if (sourceBytes <= 256 * 1024 * 1024) return 'large_read_only';
   return 'refused';
+};
+
+export const initialMarkdownState = (
+  sourceBytes: number,
+  preferred: MarkdownViewMode = 'rendered',
+): MarkdownDocumentState => {
+  const eligibility = markdownEligibility(sourceBytes);
+  return {
+    mode: eligibility === 'full' ? preferred : 'source',
+    eligibility,
+    render_revision: null,
+    render_status: eligibility === 'full' ? 'idle' : 'limited',
+    printable: false,
+    outline_count: 0,
+    source_selection: null,
+  };
 };
 
 export const findRenderedMatches = (

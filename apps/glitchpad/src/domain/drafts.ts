@@ -3,6 +3,7 @@ import {
   noSourceCapabilities,
   type ShellSession,
 } from './contracts';
+import { initialMarkdownState } from './markdown-contract';
 import { createTextDocument } from './text-document';
 import { initialMermaidViewport } from './mermaid-contract';
 import { createRecoveryRecordId } from './use-recovery';
@@ -94,15 +95,7 @@ export const createDraftSession = (
       : null,
     markdown_document:
       !mermaidCopy && kind === 'markdown'
-        ? {
-            mode: 'source',
-            eligibility: 'full',
-            render_revision: null,
-            render_status: 'idle',
-            printable: false,
-            outline_count: 0,
-            source_selection: null,
-          }
+        ? initialMarkdownState(document.source_bytes, 'source')
         : null,
   };
 };

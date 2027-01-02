@@ -5,6 +5,7 @@ import {
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import {
   history,
+  historyField,
   isolateHistory,
   defaultKeymap,
   historyKeymap,
@@ -33,7 +34,7 @@ import {
   openSearchPanel,
   searchKeymap,
 } from '@codemirror/search';
-import { Compartment, EditorState } from '@codemirror/state';
+import { ChangeSet, Compartment, EditorState } from '@codemirror/state';
 import {
   drawSelection,
   EditorView,
@@ -63,10 +64,20 @@ import type {
 } from '../domain/contracts';
 import { detectLanguage, LanguageLoader } from '../domain/language';
 import { usePreferences } from '../domain/preference-context';
-import {
-  applyTextTransaction,
-  textChangesFitEditableLimit,
-} from '../domain/text-document';
+import { applyTextTransaction, type TextChange } from '../domain/text-document';
+
+// Inactive tabs unmount. Keep only immutable editor data for the exact live
+// text model, never the view, its DOM, event handlers, or a file path.
+const markdownPositions = new WeakMap<
+  TextDocumentState,
+  {
+    sessionId: string;
+    revision: number;
+    selection: EditorState['selection'];
+    history: unknown;
+    scroll: ReturnType<EditorView['scrollSnapshot']>;
+  }
+>();
 
 export interface TextEditorHandle {
   invoke(command: CommandId, opener?: HTMLElement): boolean | Promise<boolean>;
@@ -133,6 +144,7 @@ export const TextEditorSurface = forwardRef<
   const detailsOpenRef = useRef(false);
   detailsOpenRef.current = detailsOpen;
   const [lineDraft, setLineDraft] = useState('1');
+  const [editError, setEditError] = useState('');
   const [lineError, setLineError] = useState('');
   const lineOpenRef = useRef(false);
   lineOpenRef.current = lineOpen;
@@ -392,10 +404,102 @@ export const TextEditorSurface = forwardRef<
     documentRef.current = textDocument;
     revisionRef.current = session.revision;
     setPerformanceReady(false);
+    setEditError('');
+    const saved =
+      session.markdown_document && markdownPositions.get(textDocument);
+    const restore =
+      saved &&
+      saved.sessionId === session.id &&
+      saved.revision === session.revision
+        ? saved
+        : undefined;
     const view = new EditorView({
+      scrollTo: restore?.scroll,
       parent: host,
+      // An update listener runs after the edit has entered the visible buffer
+      // and undo history. Prepare the whole batch before committing either.
+      dispatchTransactions(transactions, editor) {
+        if (!transactions.some((transaction) => transaction.docChanged)) {
+          editor.update(transactions);
+          return;
+        }
+        const reject = (message: string) => {
+          // Repaint from the last committed state even for DOM-driven input.
+          editor.setState(editor.state);
+          setEditError(message);
+        };
+        if (!canEditRef.current || editor.state.readOnly) {
+          reject('Edit not applied. The document is read-only.');
+          return;
+        }
+        const expectedRevision = revisionRef.current;
+        try {
+          let state = editor.state;
+          let batch = ChangeSet.empty(state.doc.length);
+          for (const transaction of transactions) {
+            if (transaction.startState !== state) {
+              reject(
+                'Edit not applied. The document changed before this edit.',
+              );
+              return;
+            }
+            batch = batch.compose(transaction.changes);
+            state = transaction.state;
+          }
+          if (batch.empty) {
+            editor.update(transactions);
+            return;
+          }
+          const changes: TextChange[] = [];
+          batch.iterChanges((from, to, _fromNew, _toNew, inserted) => {
+            changes.push({ from, to, insert: inserted.toString() });
+          });
+          const result = applyTextTransaction(
+            documentRef.current,
+            expectedRevision,
+            expectedRevision,
+            changes,
+          );
+          if (!result.ok) {
+            reject(
+              result.reason === 'size_limit'
+                ? 'Edit not applied. The file would exceed the 32 MiB editing limit.'
+                : 'Edit not applied. Your previous text is unchanged.',
+            );
+            return;
+          }
+          const nextDocument = result.document;
+          if (nextDocument.normalized_text.length !== batch.newLength) {
+            reject('Edit not applied. The change would merge line endings.');
+            return;
+          }
+          if (nextDocument.language.origin === 'automatic') {
+            nextDocument.language = {
+              ...detectLanguage(
+                sourceNameRef.current,
+                nextDocument.normalized_text,
+              ),
+              load_revision: nextDocument.language.load_revision + 1,
+            };
+          }
+          callbackRef.current(
+            session.id,
+            expectedRevision,
+            nextDocument,
+            result.revision,
+          );
+          documentRef.current = nextDocument;
+          revisionRef.current = result.revision;
+        } catch {
+          reject('Edit not applied. Your previous text is unchanged.');
+          return;
+        }
+        setEditError('');
+        editor.update(transactions);
+      },
       state: EditorState.create({
         doc: textDocument.normalized_text,
+        selection: restore?.selection,
         extensions: [
           search({ top: true }),
           panels({ topContainer: searchContainer }),
@@ -414,6 +518,7 @@ export const TextEditorSurface = forwardRef<
           highlightActiveLineGutter(),
           highlightSpecialChars(),
           history(),
+          restore ? historyField.init(() => restore.history) : [],
           EditorState.transactionExtender.of((transaction) =>
             transaction.docChanged &&
             (transaction.isUserEvent('input.indent') ||
@@ -460,21 +565,6 @@ export const TextEditorSurface = forwardRef<
             EditorView.editable.of(canEdit),
             EditorState.readOnly.of(!canEdit),
           ]),
-          EditorState.changeFilter.of((transaction) => {
-            if (!transaction.docChanged) return true;
-            if (transaction.startState.readOnly) return false;
-            const changes: Array<{
-              from: number;
-              to: number;
-              insert: string;
-            }> = [];
-            transaction.changes.iterChanges(
-              (from, to, _fromNew, _toNew, inserted) => {
-                changes.push({ from, to, insert: inserted.toString() });
-              },
-            );
-            return textChangesFitEditableLimit(documentRef.current, changes);
-          }),
           attributesCompartment.current.of(
             EditorView.contentAttributes.of({
               'aria-label': `${session.source.display_name} text editor`,
@@ -483,43 +573,6 @@ export const TextEditorSurface = forwardRef<
           EditorView.updateListener.of((update) => {
             publishCommands(update.view);
             updateSearchStatus(update.view, update.docChanged);
-            if (!update.docChanged) return;
-            const changes: Array<{ from: number; to: number; insert: string }> =
-              [];
-            update.changes.iterChanges(
-              (from, to, _fromNew, _toNew, inserted) => {
-                changes.push({ from, to, insert: inserted.toString() });
-              },
-            );
-            const expectedRevision = revisionRef.current;
-            const result = applyTextTransaction(
-              documentRef.current,
-              expectedRevision,
-              expectedRevision,
-              changes,
-            );
-            if (!result.ok) return;
-            const nextDocument =
-              result.document.language.origin === 'automatic'
-                ? {
-                    ...result.document,
-                    language: {
-                      ...detectLanguage(
-                        sourceNameRef.current,
-                        result.document.normalized_text,
-                      ),
-                      load_revision: result.document.language.load_revision + 1,
-                    },
-                  }
-                : result.document;
-            documentRef.current = nextDocument;
-            revisionRef.current = result.revision;
-            callbackRef.current(
-              session.id,
-              expectedRevision,
-              nextDocument,
-              result.revision,
-            );
           }),
           EditorView.theme({
             '&': { height: '100%', backgroundColor: 'transparent' },
@@ -624,6 +677,15 @@ export const TextEditorSurface = forwardRef<
       searchContainer.removeEventListener('click', searchClick, true);
       view.dom.removeEventListener('keydown', searchKey, true);
       view.dom.removeEventListener('keydown', hardwareEnter, true);
+      if (session.markdown_document) {
+        markdownPositions.set(documentRef.current, {
+          sessionId: session.id,
+          revision: revisionRef.current,
+          selection: view.state.selection,
+          history: view.state.field(historyField),
+          scroll: view.scrollSnapshot(),
+        });
+      }
       view.destroy();
     };
   }, [session.id]);
@@ -888,6 +950,7 @@ export const TextEditorSurface = forwardRef<
           </span>
         </div>
       </TaskSurface>
+      {editError && <p role="alert">{editError}</p>}
       <div
         className="text-editor"
         data-performance-ready={performanceReady ? 'true' : 'pending'}

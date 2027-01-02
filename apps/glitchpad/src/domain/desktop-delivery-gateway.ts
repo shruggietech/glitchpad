@@ -16,7 +16,7 @@ import { detectLanguage } from './language';
 import { identifyImageSource } from './image-gateway';
 import { createImageSession } from './image-contract';
 import { identifyPdfSource, createPdfSession } from './pdf-source-gateway';
-import { markdownEligibility } from './markdown-contract';
+import { initialMarkdownState } from './markdown-contract';
 import { initialMermaidViewport } from './mermaid-contract';
 import {
   createTextDocument,
@@ -100,6 +100,8 @@ export const consumeDesktopMarkdownFailureProbe = async (
   return call('consume_desktop_markdown_failure_probe') as Promise<boolean>;
 };
 
+export class DesktopTextDecodingError extends Error {}
+
 const decode = (
   bytes: Uint8Array,
 ): { text: string; encoding: TextEncoding } => {
@@ -110,7 +112,13 @@ const decode = (
       : encoding === 'utf16_be_bom'
         ? new TextDecoder('utf-16be', { fatal: true })
         : new TextDecoder('utf-8', { fatal: true });
-  return { text: decoder.decode(bytes), encoding };
+  try {
+    return { text: decoder.decode(bytes), encoding };
+  } catch (error) {
+    if (error instanceof TypeError)
+      throw new DesktopTextDecodingError('Invalid encoded text');
+    throw error;
+  }
 };
 
 const detectEncoding = (bytes: Uint8Array): TextEncoding =>
@@ -316,7 +324,6 @@ export const createDesktopDeliveryGateway = (
       encoding,
       language: detectLanguage(source.descriptor.display_name, text),
     });
-    const markdown = markdownEligibility(sourceBytes);
     const editable =
       textDocument.mode === 'editable' && source.descriptor.capabilities.write;
     return {
@@ -353,17 +360,7 @@ export const createDesktopDeliveryGateway = (
       source_id: source.source_id,
       text_document: textDocument,
       markdown_document:
-        renderer === 'markdown'
-          ? {
-              mode: markdown === 'full' ? 'rendered' : 'source',
-              eligibility: markdown,
-              render_revision: null,
-              render_status: markdown === 'full' ? 'idle' : 'limited',
-              printable: false,
-              outline_count: 0,
-              source_selection: null,
-            }
-          : null,
+        renderer === 'markdown' ? initialMarkdownState(sourceBytes) : null,
       mermaid_document:
         renderer === 'mermaid'
           ? {

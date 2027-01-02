@@ -177,13 +177,6 @@ export const applyTextTransaction = (
   };
 };
 
-export const textChangesFitEditableLimit = (
-  document: TextDocumentState,
-  changes: readonly TextChange[],
-): boolean =>
-  validChanges(changes, document.normalized_text.length) &&
-  projectedSourceBytes(document, changes) <= EDITABLE_TEXT_MAX_BYTES;
-
 const projectedSourceBytes = (
   document: TextDocumentState,
   changes: readonly TextChange[],
@@ -375,10 +368,10 @@ const profileFromCounts = (
 };
 
 const affectedLineBytes = (text: string, from: number, to: number): number => {
-  const start = text.lastIndexOf('\n', Math.max(0, from - 1)) + 1;
+  const start = from === 0 ? 0 : text.lastIndexOf('\n', from - 1) + 1;
   const nextNewline = text.indexOf('\n', to);
   const end = nextNewline < 0 ? text.length : nextNewline;
-  return longestLineBytes(text.slice(start, end));
+  return longestLineBytes(text, start, end);
 };
 
 const useNewline = (text: string, newline: NewlineToken): string =>
@@ -387,13 +380,30 @@ const useNewline = (text: string, newline: NewlineToken): string =>
     newline === 'crlf' ? '\r\n' : newline === 'cr' ? '\r' : '\n',
   );
 
-const longestLineBytes = (rawText: string): number =>
-  Math.max(
-    0,
-    ...normalizeNewlines(rawText)
-      .split('\n')
-      .map((line) => encoder.encode(line).byteLength),
-  );
+// Count UTF-8 bytes without allocating an array or passing one argument per
+// line. Either half of CRLF ends a line, so the second reset is harmless.
+const longestLineBytes = (
+  text: string,
+  start = 0,
+  end = text.length,
+): number => {
+  let longest = 0;
+  let current = 0;
+  for (let offset = start; offset < end; offset++) {
+    const point = text.codePointAt(offset)!;
+    if (point === 10 || point === 13) {
+      longest = Math.max(longest, current);
+      current = 0;
+    } else if (point <= 0x7f) current++;
+    else if (point <= 0x7ff) current += 2;
+    else if (point <= 0xffff) current += 3;
+    else {
+      current += 4;
+      offset++;
+    }
+  }
+  return Math.max(longest, current);
+};
 
 const encodedLength = (rawText: string, encoding: TextEncoding): number => {
   if (encoding === 'utf16_le_bom' || encoding === 'utf16_be_bom')

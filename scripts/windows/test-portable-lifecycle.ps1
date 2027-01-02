@@ -887,6 +887,9 @@ $pdfProfile = if ($ApplicationName -eq 'glitchpad-host.exe') { 'windows_installe
 $packageDocument = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
 $pdfArtifact = @($packageDocument.artifacts | Where-Object { if ($pdfProfile -eq 'windows_installed') { $_.name.EndsWith('-setup.exe') } else { $_.name.EndsWith('.zip') } })
 if ($pdfArtifact.Count -ne 1) { throw 'The PDF lifecycle must bind one selected actual package.' }
+if ($pdfProfile -eq 'windows_installed' -and $env:GITHUB_ACTIONS -eq 'true') {
+    & "$PSScriptRoot/test-markdown-journey.ps1"
+}
 $pdfOutput = Join-Path (Split-Path -Parent $manifestPath) ("pdf-native-" + $pdfProfile)
 $pdfStart = [Diagnostics.ProcessStartInfo]::new((Get-Command node -CommandType Application | Select-Object -First 1).Source)
 $pdfStart.UseShellExecute = $false

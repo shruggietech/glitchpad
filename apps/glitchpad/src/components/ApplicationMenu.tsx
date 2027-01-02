@@ -75,6 +75,7 @@ export function ApplicationMenu({
   const primary =
     commands.find((c) => c.role === 'primary') ??
     commands.find((c) => c.id === 'search');
+  const mode = commands.find((command) => command.id === 'edit');
   const toolButtons = (
     <>
       {primary && !condensed && (
@@ -88,23 +89,78 @@ export function ApplicationMenu({
           {primary.label}
         </button>
       )}
+      {mode && (
+        <button
+          type="button"
+          className="document-mode-action"
+          data-markdown-mode-toggle=""
+          aria-label={
+            mode.label === 'Read'
+              ? 'Read rendered document'
+              : mode.label === 'Edit'
+                ? 'Edit document source'
+                : 'View document source'
+          }
+          title={mode.label + ' (' + mode.shortcut + ')'}
+          aria-keyshortcuts={mode.shortcut === 'Cmd+E' ? 'Meta+E' : 'Control+E'}
+          disabled={!active || !mode.enabled}
+          onClick={(event) => onInvoke(mode, event.currentTarget)}
+        >
+          <span>
+            {condensed && mode.label === 'View source' ? 'Source' : mode.label}
+          </span>
+          <svg
+            aria-hidden="true"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          >
+            <path
+              d={
+                mode.label === 'Read'
+                  ? 'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20'
+                  : mode.label === 'Edit'
+                    ? 'M4 16L17 3L21 7L8 20L3 21ZM14 6L18 10'
+                    : 'M8 6L2 12L8 18M16 6L22 12L16 18M14 3L10 21'
+              }
+            />
+          </svg>
+        </button>
+      )}
       <button
         ref={tools}
         className="document-tools-trigger"
         type="button"
         aria-label="Document tools"
+        title="Document tools"
         aria-haspopup="menu"
         aria-expanded={toolsOpen}
         disabled={!active || !commands.length}
         onClick={() => setTools(!toolsOpen)}
       >
-        Tools
+        <span>Tools</span>
+        <svg
+          aria-hidden="true"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+        >
+          <circle cx="5" cy="12" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="19" cy="12" r="2" />
+        </svg>
       </button>
     </>
   );
   return (
     <div
       className="application-menu-shell application-toolbar"
+      data-mode-action={mode ? 'true' : undefined}
       data-menu-active={active ? 'true' : 'false'}
       data-menu-open={open ? 'true' : 'false'}
     >
@@ -204,10 +260,9 @@ export function ApplicationMenu({
               key={command.id}
               disabled={!command.enabled}
               title={command.reason}
-              aria-keyshortcuts={command.shortcut?.replaceAll(
-                'Ctrl',
-                'Control',
-              )}
+              aria-keyshortcuts={command.shortcut
+                ?.replace('Cmd', 'Meta')
+                .replaceAll('Ctrl', 'Control')}
               onClick={() => {
                 setTools(false);
                 if (tools.current) onInvoke(command, tools.current);

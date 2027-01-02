@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { forwardRef } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { TextEditorHandle } from './TextEditorSurface';
+import { createRef, forwardRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { initialSessions } from '../test/fixtures';
@@ -109,8 +110,10 @@ describe('Document surface recovery', () => {
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
     try {
+      const command = createRef<TextEditorHandle>();
       render(
         <DocumentSurface
+          ref={command}
           session={{
             ...initialSessions[3],
             id: 'probe-only',
@@ -126,7 +129,9 @@ describe('Document surface recovery', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Markdown preview failed',
       );
-      fireEvent.click(screen.getByRole('button', { name: 'View source' }));
+      act(() => {
+        expect(command.current?.invoke('edit')).toBe(true);
+      });
       expect(
         screen.getByText('Recovered source without projection'),
       ).toBeInTheDocument();

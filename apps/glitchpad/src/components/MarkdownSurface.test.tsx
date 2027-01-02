@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { createRef, type Ref } from 'react';
 import axe from 'axe-core';
@@ -580,7 +581,7 @@ describe('Markdown surface', () => {
     expect(inspector).toHaveTextContent('Parse duration');
   });
 
-  it('renders Mermaid fences independently and routes each fallback to parent source', async () => {
+  it('keeps each Mermaid fallback local and shows the active diagram hit', async () => {
     const content =
       '# Diagrams\n\n```mermaid\nflowchart TB\nAlphaNode-->BetaNode\n```\n\nBetween\n\n```mermaid\nflowchart TB\nBroken-->\n```\n\nAfter';
     render(<App sessions={[markdownSession(content)]} />);
@@ -607,14 +608,85 @@ describe('Markdown surface', () => {
     );
     expect(screen.getByText('1 of 1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
-    const sourceButtons = screen.getAllByRole('button', {
-      name: 'View source',
+    const [first, second] = screen.getAllByRole('figure');
+    expect(first).toHaveClass('markdown-search-match');
+    const toggle = within(second).getByRole('button', {
+      name: 'View source for diagram 2',
     });
-    fireEvent.click(sourceButtons[1]);
-    expect(
-      screen.getByRole('textbox', { name: 'test.md text editor' }),
-    ).toBeInTheDocument();
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAccessibleName('Return to diagram 2');
+    expect(second.querySelector('pre')?.textContent).toBe(
+      'flowchart TB\nBroken-->',
+    );
+    expect(within(second).getByRole('alert')).toBeVisible();
+    expect(within(first).getByRole('img')).toBeVisible();
+    expect(screen.getByText('Between')).toBeVisible();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(second.querySelector('pre')).toBeNull();
   }, 15_000);
+
+  it('keeps identical figures independent and navigates across prose and local source', async () => {
+    const source = 'flowchart TB\n  %% secret   never rendered\n  Cat --> Dog';
+    const content = [
+      '~~~mermaid',
+      source,
+      '~~~',
+      '',
+      'secret prose',
+      '',
+      '```mermaid',
+      source,
+      '```',
+    ].join('\n');
+    render(<App sessions={[markdownSession(content)]} />);
+    const [first, second] = await screen.findAllByRole('figure');
+    const open = (index: number) =>
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'View source for diagram ' + index,
+        }),
+      );
+    open(2);
+    expect(second.querySelector('pre')?.textContent).toBe(source);
+    expect(first.querySelector('pre')).toBeNull();
+    open(1);
+    expect(first.querySelector('pre')?.textContent).toBe(source);
+    invokeMenu('Search');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Find rendered text' }),
+      {
+        target: { value: 'secret' },
+      },
+    );
+    await screen.findByText('1 of 3');
+    expect(first.querySelector('mark')).toHaveTextContent('secret');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('secret prose')).toHaveClass(
+      'markdown-search-match',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(second.querySelector('mark')).toHaveTextContent('secret');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    invokeMenu('Edit');
+    const editor = EditorView.findFromDOM(
+      screen.getByRole('textbox', { name: 'test.md text editor' }),
+    )!;
+    await waitFor(() =>
+      expect(editor.state.selection.main.from).toBe(content.indexOf('```')),
+    );
+    invokeMenu('Read');
+    expect(second).toHaveClass('markdown-search-match');
+    expect(second.querySelector('pre')?.textContent).toBe(source);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Return to diagram 1' }),
+    );
+    expect(second.querySelector('pre')?.textContent).toBe(source);
+  });
 
   it('renders safe structure, searches rendered text, exposes outline, and switches to exact source', async () => {
     const content =
@@ -806,6 +878,173 @@ describe('Markdown surface', () => {
         'needle',
       );
     });
+  });
+
+  it('keeps a later reading position until another explicit search navigation', async () => {
+    render(
+      <App
+        sessions={[
+          markdownSession('# Heading\n\nFind the needle here.\n\nLast line'),
+        ]}
+      />,
+    );
+    await screen.findByRole('heading');
+    const article = screen.getByRole('article');
+    const paragraph = screen.getByText('Find the needle here.');
+    vi.spyOn(paragraph, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 500 - article.scrollTop, 100, 0),
+    );
+    invokeMenu('Search');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Find rendered text' }),
+      {
+        target: { value: 'needle' },
+      },
+    );
+    await waitFor(() => expect(article.scrollTop).toBe(500));
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    article.scrollTop = 127;
+    fireEvent.scroll(article);
+    invokeMenu('Edit');
+    await screen.findByRole('textbox', { name: 'test.md text editor' });
+    invokeMenu('Read');
+    await waitFor(() => expect(article).toHaveFocus());
+    expect(paragraph).toHaveClass('markdown-search-match');
+    expect(article.scrollTop).toBe(127);
+    fireEvent.keyDown(article, { key: 'F3' });
+    await waitFor(() => expect(article.scrollTop).toBe(500));
+  });
+
+  it.each([0, 4])(
+    'keeps a newer source selection of length %i after a search and Read',
+    async (length) => {
+      const content = '# Heading\n\nFind the needle here.\n\nLast line';
+      render(<App sessions={[markdownSession(content)]} />);
+      await screen.findByRole('heading');
+      invokeMenu('Search');
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'Find rendered text' }),
+        {
+          target: { value: 'needle' },
+        },
+      );
+      await screen.findByText('1 of 1');
+      fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+      invokeMenu('Edit');
+      const view = EditorView.findFromDOM(
+        screen.getByRole('textbox', { name: 'test.md text editor' }),
+      )!;
+      await waitFor(() =>
+        expect(view.state.selection.main.from).toBe(content.indexOf('Find')),
+      );
+      const from = content.length - length;
+      act(() =>
+        view.dispatch({ selection: { anchor: from, head: content.length } }),
+      );
+      invokeMenu('Read');
+      await screen.findByRole('heading');
+      invokeMenu('Edit');
+      expect(screen.getByRole('textbox', { name: 'test.md text editor' })).toBe(
+        view.contentDOM,
+      );
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+      act(() => view.dispatch(view.state.replaceSelection('Z')));
+      expect(view.state.doc.toString()).toBe(content.slice(0, from) + 'Z');
+      act(() => {
+        undo(view);
+      });
+      expect(view.state.doc.toString()).toBe(content);
+    },
+  );
+
+  it('discards a stale diagram match after editing and jumps again only on navigation', async () => {
+    const content =
+      '~~~mermaid\nflowchart TB\n  Cat --> Dog\n~~~\n\nCat remains';
+    render(<App sessions={[markdownSession(content)]} />);
+    const original = await screen.findByRole('figure');
+    fireEvent.click(
+      within(original).getByRole('button', {
+        name: 'View source for diagram 1',
+      }),
+    );
+    invokeMenu('Search');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Find rendered text' }),
+      {
+        target: { value: 'Cat' },
+      },
+    );
+    expect(await screen.findByText('1 of 2')).toBeVisible();
+    expect(original.querySelector('mark')).toHaveTextContent('Cat');
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    invokeMenu('Edit');
+    const view = EditorView.findFromDOM(
+      screen.getByRole('textbox', { name: 'test.md text editor' }),
+    )!;
+    expect(view.state.selection.main.to).toBeGreaterThan(
+      content.indexOf('Dog'),
+    );
+    const from = content.indexOf('Cat');
+    act(() =>
+      view.dispatch({
+        changes: { from, to: from + 3, insert: 'Mouse' },
+        selection: { anchor: from + 5 },
+      }),
+    );
+    invokeMenu('Read');
+    const changed = await screen.findByRole('figure');
+    expect(changed).not.toBe(original);
+    expect(changed.querySelector('pre')).toBeNull();
+    expect(document.querySelector('.markdown-search-match')).toBeNull();
+    invokeMenu('Edit');
+    expect(view.state.selection.main.head).toBe(from + 5);
+    invokeMenu('Read');
+    invokeMenu('Search');
+    expect(screen.getByText('1 match')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(document.querySelector('.markdown-search-match')).toHaveTextContent(
+      'Cat remains',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    invokeMenu('Edit');
+    expect(
+      view.state.sliceDoc(
+        view.state.selection.main.from,
+        view.state.selection.main.to,
+      ),
+    ).toBe('Cat remains');
+  });
+
+  it('does not transfer an inspected figure or pending search jump into another tab', async () => {
+    const content = 'Intro\n\n~~~mermaid\nflowchart TB\n  Cat --> Dog\n~~~';
+    const first = markdownSession(content);
+    const second = {
+      ...markdownSession(content),
+      id: 'markdown-second',
+      lifecycle: 'background' as const,
+      source: { ...first.source, display_name: 'second.md' },
+    };
+    render(<App sessions={[first, second]} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'View source for diagram 1' }),
+    );
+    invokeMenu('Search');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Find rendered text' }),
+      { target: { value: 'Cat' } },
+    );
+    expect(await screen.findByText('1 of 1')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    fireEvent.click(screen.getByRole('tab', { name: /second\.md/i }));
+    const sibling = await screen.findByRole('figure');
+    expect(sibling).not.toHaveClass('markdown-search-match');
+    expect(sibling.querySelector('pre')).toBeNull();
+    invokeMenu('Edit');
+    const view = EditorView.findFromDOM(
+      screen.getByRole('textbox', { name: 'second.md text editor' }),
+    )!;
+    expect(view.state.selection.main.empty).toBe(true);
+    expect(view.state.doc.toString()).toBe(content);
   });
 
   it('resets rendered UI and pending authorization when switching Markdown tabs', async () => {

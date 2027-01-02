@@ -33,7 +33,9 @@ describe('Markdown renderer conformance', () => {
     expect(readOnly).toContain('edit');
     expect(readOnly).toContain('outline');
     expect(readOnly).toContain('print');
-    expect(writable).toEqual(expect.arrayContaining(['edit', 'undo', 'redo', 'save']));
+    expect(writable).toEqual(expect.arrayContaining(['edit', 'save']));
+    expect(writable).not.toContain('undo');
+    expect(writable).not.toContain('redo');
 
     const sourceMode = {
       ...initialSessions[3],
@@ -42,7 +44,9 @@ describe('Markdown renderer conformance', () => {
         mode: 'source' as const,
       },
     };
-    expect(commandSetFor(sourceMode).map(({ id }) => id)).not.toContain('outline');
+    const editor = commandSetFor(sourceMode).map(({ id }) => id);
+    expect(editor).not.toContain('outline');
+    expect(editor).toEqual(expect.arrayContaining(['edit', 'undo', 'redo', 'save']));
 
     const renderedWithoutOutline = {
       ...renderedWithOutline,

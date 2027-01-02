@@ -4,6 +4,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 
 ## [Unreleased]
 
+- S068 keeps large Markdown pastes in sync with the saved document, adds a direct Read or Edit action and lets you inspect and search individual Mermaid diagrams without leaving the page.
+
 - S067 restores keyboard access after accepting recovery, so Save As works immediately when the dialog closes.
 
 - S066 reclaims verified partial desktop saves after restart. Ctrl+Shift+S or Command+Shift+S opens Save As for editable text. Android checks the PDF byte limit before opening the destination picker.
@@ -17,6 +19,8 @@ All notable changes to Glitchpad are documented in this file. The format follows
 2027-01-01. S066 records named writes in private application storage before writing document bytes. A restart skips live writers and uncertain matches. Save As retains exclusive creation and in-place saves keep their revision checks.
 
 2027-01-01. S067 uses isolated desktop volumes and process limits, Android provider quotas and retained heap measurements to distinguish failed writes from successful saves under load.
+
+2027-01-01. S068 checks edits before displaying them. Preview success requires a current render. Search can select source once per explicit navigation, preserving subsequent caret changes.
 
 ## [0.6.0] - Unreleased
 

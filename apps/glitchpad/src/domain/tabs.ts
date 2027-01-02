@@ -1,3 +1,4 @@
+import { initialMarkdownState } from './markdown-contract';
 import { currentPdf } from './pdf-edits';
 import { sessionPages, type PdfChange } from './pdf-operations';
 import { isOfficeRenderer } from './office-format';
@@ -664,6 +665,12 @@ const updateText = (
           ...session,
           content: action.document.normalized_text,
           text_document: action.document,
+          ...(session.markdown_document && {
+            markdown_document: initialMarkdownState(
+              action.document.source_bytes,
+              'source',
+            ),
+          }),
           revision: action.revision,
           dirty: true,
           integrity: 'dirty',

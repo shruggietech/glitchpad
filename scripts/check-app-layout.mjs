@@ -1898,6 +1898,73 @@ export async function checkAppLayout({
               });
               await exerciseDiagramTools('.embedded-mermaid');
               await command('Search');
+              await fill('.markdown-search input', 'Alpha');
+              await click('Close search', '.markdown-search button');
+              await page.waitForFunction(function () {
+                const article = document.querySelector(
+                  '.markdown-rendered-mode:not([hidden]) .markdown-document',
+                );
+                const hit =
+                  article &&
+                  article.querySelector(
+                    '.embedded-mermaid.markdown-search-match',
+                  );
+                if (!hit) return false;
+                const view = article.getBoundingClientRect();
+                const box = hit.getBoundingClientRect();
+                return box.top < view.bottom && box.bottom > view.top;
+              });
+              await click(
+                'View source for diagram 1',
+                '.embedded-mermaid button',
+              );
+              await page.waitForFunction(function () {
+                const source = document.querySelector(
+                  '.markdown-rendered-mode:not([hidden]) .embedded-mermaid-source',
+                );
+                return (
+                  source &&
+                  source.querySelector('mark') &&
+                  source.querySelector('mark').textContent === 'Alpha' &&
+                  source.textContent === 'flowchart TB\n  Alpha --> Beta' &&
+                  !document.querySelector('.markdown-source-mode:not([hidden])')
+                );
+              });
+              await page.$eval('.embedded-mermaid-source', function (source) {
+                source.focus();
+                const range = document.createRange();
+                range.selectNodeContents(source);
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+              });
+              await page.keyboard.down('Control');
+              await page.keyboard.press('c');
+              await page.keyboard.up('Control');
+              await page.waitForFunction(function () {
+                return window.__toolsClipboard !== null;
+              });
+              assert.equal(
+                await page.evaluate(function () {
+                  return window.__toolsClipboard;
+                }),
+                'flowchart TB\n  Alpha --> Beta',
+              );
+              await click('Return to diagram 1', '.embedded-mermaid button');
+              await page.waitForSelector('.embedded-mermaid-source', {
+                hidden: true,
+              });
+              await page.waitForSelector(
+                '.embedded-mermaid .diagram-canvas[data-preview-ready=true]',
+                { visible: true },
+              );
+              row.outcomes.push({
+                id: 'CTRL-062',
+                embedded_valid_preview: true,
+                active_diagram_hit: true,
+                exact_local_source_copy: true,
+              });
+              await command('Search');
               await fill('.markdown-search input', 'body');
               await audit(
                 '.markdown-search input,.markdown-search button',
@@ -2038,24 +2105,6 @@ export async function checkAppLayout({
                   });
                 }
               }
-              await click('View source', '.embedded-mermaid button');
-              await assertMarkdownSource('embedded-view-source');
-              await command('Copy');
-              await page.waitForFunction(function () {
-                return (
-                  window.__toolsClipboard ===
-                  '~~~mermaid\nflowchart TB\n  Alpha --> Beta\n~~~'
-                );
-              });
-              await command('Read');
-              await page.waitForSelector(
-                '.markdown-rendered-mode:not([hidden]) .markdown-document h1',
-              );
-              row.outcomes.push({
-                id: 'CTRL-062',
-                embedded_valid_preview: true,
-                exact_selected_fence: true,
-              });
               const retainedArticle = await page.$(
                 '.markdown-rendered-mode:not([hidden]) .markdown-document',
               );
@@ -2140,6 +2189,43 @@ export async function checkAppLayout({
                 external_cancel: true,
                 passive_tasks: true,
               });
+              await page.evaluate(function () {
+                window.__toolsReadOnly = true;
+              });
+              await open('markdown');
+              await page.waitForSelector(
+                '.markdown-rendered-mode:not([hidden]) .markdown-document h1',
+              );
+              const toolbarBounds = await page.$eval(
+                '.shell-chrome',
+                function (node) {
+                  const bounds = node.getBoundingClientRect();
+                  return {
+                    left: bounds.left,
+                    right: bounds.right,
+                    width: innerWidth,
+                    overflow: node.scrollWidth - node.clientWidth,
+                  };
+                },
+              );
+              assert.ok(
+                toolbarBounds.overflow <= tolerance &&
+                  toolbarBounds.left >= -tolerance &&
+                  toolbarBounds.right <= toolbarBounds.width + tolerance,
+                'The read-only toolbar must fit without horizontal scrolling',
+              );
+              await audit(
+                '.document-mode-action,.document-tools-trigger,.application-menu-trigger',
+                'read-only-toolbar',
+              );
+              await click('View document source', '.document-mode-action');
+              await page.waitForSelector(
+                '.markdown-source-mode:not([hidden]) .cm-content[contenteditable=false]',
+              );
+              await click('Read rendered document', '.document-mode-action');
+              await page.waitForSelector(
+                '.markdown-rendered-mode:not([hidden]) .markdown-document h1',
+              );
             } else if (group === 'mermaid') {
               await page.waitForSelector('.diagram-image');
               await exerciseDiagramTools('.mermaid-surface');

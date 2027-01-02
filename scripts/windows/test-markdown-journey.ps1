@@ -3,6 +3,8 @@
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Installed clipboard journeys require the isolated hosted Windows runner.'
 }
+# The shared click helper records observations in the caller's script scope.
+$script:documentActionObservation = @{}
 $results = [ordered]@{
     source_commit = $manifestSourceCommit
     manifest_sha256 = $manifestDigest
@@ -39,7 +41,7 @@ function Assert-MarkdownPreview([string] $Content) {
     # index. Its entries fold whitespace and are separated by one LF.
     $expected = (($Content.Substring(2) -split "`n`n" | ForEach-Object { ($_ -replace '\s+', ' ').Trim() }) -join "`n")
     [Windows.Forms.Clipboard]::SetText('awaiting preview copy')
-    Send-MarkdownKeys '^c'
+    Invoke-DocumentCommand $sessionProcess 'Copy' 'Ctrl+C'
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $actual = [Windows.Forms.Clipboard]::GetText().Replace("`r`n", "`n")
@@ -117,6 +119,7 @@ foreach ($width in @(8,64)) {
             [Windows.Forms.Clipboard]::SetText($payload)
             if ([Windows.Forms.Clipboard]::GetText() -cne $payload) { throw 'Clipboard mismatch.' }
             Send-MarkdownKeys '^v'
+            Wait-WindowText $sessionProcess 'AAAAAAA' 20
             $row.paste_bytes = $payload.Length
             $row.initially_dirty = [bool]$prior
             $row.step = 'Ctrl+E preview'
@@ -134,6 +137,7 @@ foreach ($width in @(8,64)) {
             Invoke-DocumentCommand $sessionProcess 'Save' 'Ctrl+S'
             Assert-MarkdownBytes $expected
             $row.step = 'clean close'
+            Wait-NamedButton $sessionProcess 'Document tools' | Out-Null
             Send-MarkdownKeys '^w'
             Wait-WindowText $sessionProcess 'No document is open'
             $row.clean_close = 'closed'
@@ -148,8 +152,8 @@ foreach ($width in @(8,64)) {
 }
 
 function Find-MarkdownResult([string] $Term) {
-    Send-MarkdownKeys '^f'
-    Wait-WindowText $sessionProcess 'Find rendered text'
+    Invoke-DocumentCommand $sessionProcess 'Search' 'Ctrl+F'
+    Wait-NamedButton $sessionProcess 'Close search' | Out-Null
     Send-MarkdownKeys $Term
     Wait-WindowText $sessionProcess '1 of 1'
     Select-MarkdownButton 'Close search'

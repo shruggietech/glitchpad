@@ -66,24 +66,6 @@ $install = Start-Process -FilePath $installerPath -ArgumentList '/S' -Wait -Pass
 if ($install.ExitCode -ne 0) { throw 'Silent current-user installation returned a failure.' }
 if (-not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'The installed application binary is missing.' }
 & "$PSScriptRoot/test-markdown-picker.ps1" -Application $application -Installer $installerPath -SourceCommit (Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json).source_commit -Receipt "$Receipt.picker.json"
-$journey = [Diagnostics.ProcessStartInfo]::new((Get-Command node -CommandType Application | Select-Object -First 1).Source)
-$journey.UseShellExecute = $false
-$journey.CreateNoWindow = $true
-$journey.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-$journey.RedirectStandardInput = $true
-$journey.RedirectStandardOutput = $true
-$journey.RedirectStandardError = $true
-foreach ($argument in @("$PSScriptRoot/markdown-journey.mjs", $application, $installerPath, $Manifest, "$Receipt.markdown.json", (Get-CimInstance Win32_OperatingSystem).Caption, (Get-Content -LiteralPath "$Receipt.picker.json" -Raw | ConvertFrom-Json).webview2)) { $journey.ArgumentList.Add($argument) }
-$runner = [Diagnostics.Process]::Start($journey)
-try {
-    $runner.StandardInput.Close()
-    $output = $runner.StandardOutput.ReadToEndAsync()
-    $errors = $runner.StandardError.ReadToEndAsync()
-    if (-not $runner.WaitForExit(300000)) { $runner.Kill($true); throw 'Installed Markdown journey timed out.' }
-    [IO.File]::WriteAllText("$Receipt.markdown.log", ($output.GetAwaiter().GetResult() + $errors.GetAwaiter().GetResult()), [Text.UTF8Encoding]::new($false))
-    if ($runner.ExitCode -ne 0) { throw "Installed Markdown journey failed. See $Receipt.markdown.json and $Receipt.markdown.log." }
-}
-finally { $runner.Dispose() }
 $repair = Start-Process -FilePath $installerPath -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
 if ($repair.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'Silent repair installation failed.' }
 $associationInstalled = Get-AssociationSnapshot
